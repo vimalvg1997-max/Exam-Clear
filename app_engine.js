@@ -590,6 +590,7 @@ function saveProgress(){
       wrong:[...S.wrong], seen:[...S.seen]
     };
     LS[progKey()] = JSON.stringify(data);
+    try { localBackupSchedule(); } catch(err){}
   } catch(e) {}
 }
 function loadProgress(){
@@ -901,6 +902,7 @@ function home(){
     </div>
   </div>
 
+  ${pwaInstallBannerHTML()}
   ${dailyMissionPanel(ex)}
   ${antiIllusionPanel()}
   ${readinessPanel(ex)}
@@ -1875,6 +1877,8 @@ document.addEventListener("click", e => {
   else if(a === "cloud-sync"){ cloudSyncNow(); return; }
   else if(a === "cloud-export"){ cloudExportJSON(); return; }
   else if(a === "cloud-import-btn"){ const fi = $("#cl-file"); if(fi) fi.click(); return; }
+  else if(a === "pwa-install"){ pwaTriggerInstall(); return; }
+  else if(a === "pwa-dismiss"){ PWA.dismissed = true; try { LS.rpsc_pwa_dis = "1"; } catch(e){} }
   else if(a === "mk-rf"){ m.revFilter = k; }
   else if(a === "mk-go"){ m.i = +k; m.sure = false; }
   else if(a === "mk-prev"){ if(m.i > 0) m.i--; }
@@ -2544,7 +2548,11 @@ function cloudModalHTML(){
         </div>` : ""}
       </div>
       <div style="border-top:1px solid var(--bd);padding-top:10px">
-        <div style="font-size:12px;font-weight:700;margin-bottom:6px">💾 ${Lbtn("ऑफ़लाइन बैकअप (बिना इंटरनेट के भी)","Offline Backup (Works Without Internet)")}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+          <span style="font-size:12px;font-weight:700">💾 ${Lbtn("इस फ़ोन का ऑटो-बैकअप (सुरक्षित)","On-Device Auto-Backup (Safe)")}</span>
+          <span class="bk-pill">✓ ${PWA.persisted ? Lbtn("स्थायी स्टोरेज","Persistent") : Lbtn("ऑटो-सेव चालू","Auto-Save On")}</span>
+        </div>
+        <div class="mute" style="font-size:11.5px;margin-bottom:7px">${Lbtn("हर बदलाव इस फ़ोन में दोहरी सुरक्षा (LocalStorage + IndexedDB) के साथ सेव होता है।","Every change is double-saved on this phone (LocalStorage + IndexedDB).")}${PWA.lastPhoneBackup ? " · " + Lbtn("अंतिम बैकअप","Last") + ": " + PWA.lastPhoneBackup : ""}</div>
         <div class="row">
           <button class="btn ghost sm" data-a="cloud-export">⬇️ ${Lbtn("बैकअप डाउनलोड","Download JSON")}</button>
           <button class="btn ghost sm" data-a="cloud-import-btn">⬆️ ${Lbtn("बैकअप रिस्टोर","Restore JSON")}</button>
@@ -2571,6 +2579,161 @@ document.addEventListener("change", e => {
     r.readAsText(e.target.files[0]);
   }
 });
+
+
+/* ---------- PWA INSTALL MANAGER & DOUBLE-LAYER ON-DEVICE AUTO-BACKUP ---------- */
+const PWA = {
+  promptEvt: null,
+  installed: false,
+  dismissed: LS.rpsc_pwa_dis === "1",
+  persisted: false,
+  lastPhoneBackup: LS.rpsc_last_phone_bk || "",
+  _bkTimer: null,
+  _cloudTimer: null
+};
+
+try {
+  if(typeof window !== "undefined"){
+    PWA.installed = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || (navigator && navigator.standalone === true);
+    window.addEventListener("beforeinstallprompt", e => {
+      e.preventDefault();
+      PWA.promptEvt = e;
+      render();
+    });
+    window.addEventListener("appinstalled", () => {
+      PWA.installed = true;
+      PWA.promptEvt = null;
+      render();
+    });
+  }
+} catch(e){}
+
+function pwaIsIOS(){
+  try { return /iphone|ipad|ipod/i.test(navigator.userAgent || "") && !PWA.installed; } catch(e){ return false; }
+}
+
+async function pwaTriggerInstall(){
+  if(PWA.promptEvt){
+    try {
+      PWA.promptEvt.prompt();
+      const res = await PWA.promptEvt.userChoice;
+      if(res && res.outcome === "accepted"){ PWA.installed = true; }
+      PWA.promptEvt = null;
+      render();
+      return;
+    } catch(e){}
+  }
+  // Fallback hint in modal
+  CLOUD.open = true;
+  CLOUD.msg = pwaIsIOS()
+    ? Lbtn("📲 iPhone में इंस्टॉल करने हेतु Safari में नीचे Share (⬆️) बटन दबाएँ → 'Add to Home Screen' चुनें।","📲 On iPhone, tap Safari's Share (⬆️) button → 'Add to Home Screen'.")
+    : Lbtn("📲 ऐप इंस्टॉल करने हेतु ब्राउज़र के ऊपर दाएँ ⋮ मेन्यू में जाकर 'Install App' या 'Add to Home screen' दबाएँ।","📲 To install, tap your browser's ⋮ menu → 'Install App' or 'Add to Home screen'.");
+  render();
+}
+
+function pwaInstallBannerHTML(){
+  if(PWA.installed || PWA.dismissed) return "";
+  const showNative = !!PWA.promptEvt;
+  const showIOS = pwaIsIOS();
+  const isHttp = (typeof location !== "undefined" && (location.protocol === "https:" || location.hostname === "localhost"));
+  if(!showNative && !showIOS && !isHttp) return "";
+  return `<div class="install-ban">
+    <div>
+      <b>📲 ${Lbtn("इसे अपने फ़ोन में ऐप की तरह इंस्टॉल करें","Install as a Mobile App")}</b>
+      <span>${Lbtn("बिना इंटरनेट भी चलेगा · आपकी पूरी प्रगति इसी फ़ोन में सुरक्षित रहेगी","Works offline · All progress stays safely backed up on this phone")}</span>
+    </div>
+    <div style="display:flex;gap:6px;align-items:center">
+      <button data-a="pwa-install">${Lbtn("इंस्टॉल करें","Install")}</button>
+      <button data-a="pwa-dismiss" style="background:rgba(255,255,255,.22);color:#fff;padding:8px 10px">✕</button>
+    </div>
+  </div>`;
+}
+
+// IndexedDB double-layer mirror so phone progress survives browser cache pressure
+function idbOpen(){
+  return new Promise((resolve, reject) => {
+    try {
+      if(typeof indexedDB === "undefined") return reject(new Error("No IDB"));
+      const req = indexedDB.open("rpsc_exam_master_backup_db", 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if(!db.objectStoreNames.contains("kv")) db.createObjectStore("kv");
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    } catch(e){ reject(e); }
+  });
+}
+
+async function idbSaveBackup(){
+  try {
+    const snap = {};
+    for(let i = 0; i < (LS.length || 0); i++){
+      const k = LS.key(i);
+      if(k && (k.startsWith("mv_") || k.startsWith("rpsc_")) && !k.startsWith("rpsc_gemini_key")){
+        snap[k] = LS.getItem(k);
+      }
+    }
+    const db = await idbOpen();
+    await new Promise((res, rej) => {
+      const tx = db.transaction("kv", "readwrite");
+      tx.objectStore("kv").put({ ts: Date.now(), data: snap }, "latest_phone_backup");
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+    PWA.lastPhoneBackup = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    try { LS.rpsc_last_phone_bk = PWA.lastPhoneBackup; } catch(e){}
+  } catch(e){}
+}
+
+async function idbRestoreIfNeeded(){
+  try {
+    // Request persistent storage on phone (prevents Chrome/Safari from auto-clearing data)
+    if(typeof navigator !== "undefined" && navigator.storage && navigator.storage.persist){
+      PWA.persisted = await navigator.storage.persist();
+    }
+    // Check if localStorage has any progress keys; if wiped, recover from IndexedDB mirror!
+    const hasProg = !!LS["mv_prog_" + S.exam] || Object.keys(LS).some(k => k.startsWith("mv_prog_"));
+    if(!hasProg){
+      const db = await idbOpen();
+      const rec = await new Promise((res, rej) => {
+        const tx = db.transaction("kv", "readonly");
+        const rq = tx.objectStore("kv").get("latest_phone_backup");
+        rq.onsuccess = () => res(rq.result);
+        rq.onerror = () => rej(rq.error);
+      });
+      if(rec && rec.data && typeof rec.data === "object"){
+        let restored = 0;
+        for(const [k, v] of Object.entries(rec.data)){
+          if(typeof v === "string" && !LS.getItem(k)){ LS.setItem(k, v); restored++; }
+        }
+        if(restored > 0){ loadProgress(); render(); }
+      }
+    }
+  } catch(e){}
+}
+
+function localBackupSchedule(){
+  clearTimeout(PWA._bkTimer);
+  PWA._bkTimer = setTimeout(() => { idbSaveBackup(); }, 900);
+  // If signed in to Supabase, gently auto-sync in background after 10s of quiet
+  if(typeof CLOUD !== "undefined" && CLOUD.token && CLOUD.user && !CLOUD.busy){
+    clearTimeout(PWA._cloudTimer);
+    PWA._cloudTimer = setTimeout(() => { try { cloudSyncNow(); } catch(e){} }, 10000);
+  }
+}
+
+try {
+  if(typeof document !== "undefined"){
+    document.addEventListener("visibilitychange", () => {
+      if(document.visibilityState === "hidden"){ saveProgress(); idbSaveBackup(); }
+    });
+  }
+  if(typeof window !== "undefined"){
+    window.addEventListener("pagehide", () => { saveProgress(); idbSaveBackup(); });
+  }
+  idbRestoreIfNeeded();
+} catch(e){}
 
 applyExam();
 render();

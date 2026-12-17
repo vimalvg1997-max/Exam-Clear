@@ -2,7 +2,7 @@
 <html lang="hi">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
 <title>Rajasthan Exam Master — Bilingual Study Studio</title>
 <style>
 :root{
@@ -283,8 +283,39 @@ body.mob nav div{max-width:520px}
 .ai-foot{padding:10px 13px;border-top:1px solid var(--line);background:var(--card2);display:flex;gap:7px;align-items:center}
 .ai-foot input{flex:1;padding:9px 11px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:14px/1.3 inherit}
 
+
+/* Installable Mobile App (PWA) Polish & Safe-Area Support */
+button,.opt,.chip,.pill,.ms-card,.kw-pill,.ai-chip{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+body{overscroll-behavior-y:contain}
+#top{padding-top:env(safe-area-inset-top,0px)}
+nav{padding-bottom:env(safe-area-inset-bottom,0px)}
+#app{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+.ai-modal-bg{height:100dvh;padding-top:max(12px,env(safe-area-inset-top,12px));padding-bottom:max(12px,env(safe-area-inset-bottom,12px))}
+.ai-modal{max-height:92dvh}
+.install-ban{background:linear-gradient(135deg,#059669,#047857);color:#fff;border-radius:14px;padding:11px 14px;margin:10px 0;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:var(--shadow-md);flex-wrap:wrap}
+.install-ban b{font-size:13.5px;display:block}
+.install-ban span{font-size:11.5px;opacity:.92}
+.install-ban button{background:#fff;color:#065F46;border:0;border-radius:10px;padding:8px 13px;font-weight:800;font-size:12.5px;min-height:38px;cursor:pointer;white-space:nowrap}
+.bk-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:var(--goodbg);color:var(--goodink);border:1px solid rgba(5,150,105,.3)}
+@media (max-width:640px){
+  body{font-size:15.5px}
+  .opt{min-height:48px;padding:10px 11px;font-size:14.5px}
+  .q{font-size:16.5px}
+  .top-in{padding:6px 8px;gap:5px}
+  .icon-btn{width:34px;height:34px;font-size:15px}
+  #top select{font-size:12.5px;padding:6px 7px}
+}
+
 </style>
-<link rel="manifest" href="./manifest.json"><meta name="theme-color" content="#1e3a8a"></head>
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#1e3a8a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RPSC Master">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+</head>
 <body>
 <div id="top"></div>
 <div id="app"><div id="view"></div></div>
@@ -292,14 +323,16 @@ body.mob nav div{max-width:520px}
 
 
 <div id="boot-loader" style="max-width:420px;margin:80px auto;text-align:center;padding:24px;font-family:system-ui,sans-serif">
-  <div style="font-size:36px;margin-bottom:8px">📘</div>
-  <h2 style="margin:0 0 6px">Rajasthan Exam Master</h2>
-  <p style="color:#64748b;font-size:14px">438 इंटरलिंक्ड कार्ड, 5,211 प्रश्न व ✨ Gemini AI गुरु लोड हो रहे हैं...</p>
+  <img src="./icon-192.png" alt="RPSC Master" style="width:72px;height:72px;border-radius:18px;margin-bottom:10px;box-shadow:0 8px 20px rgba(30,58,138,.25)">
+  <h2 style="margin:0 0 6px;color:#0f172a">Rajasthan Exam Master</h2>
+  <p style="color:#64748b;font-size:14px">438 नोट्स कार्ड, 5,211 प्रश्न व ✨ Gemini AI लोड हो रहे हैं...</p>
 </div>
 <script src="./config.js"></script>
 <script src="./app_engine.js"></script>
 <script>
-if ("serviceWorker" in navigator) { navigator.serviceWorker.register("./sw.js").catch(()=>{}); }
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+}
 fetch("./data/content.json").then(r => r.json()).then(d => {
   const b = document.getElementById("boot-loader"); if (b) b.remove();
   window.__RPSC_BOOT__(d);
