@@ -326,14 +326,14 @@ nav{padding-bottom:env(safe-area-inset-bottom,0px)}
 .tb-add-item:last-child{border-bottom:0;padding-bottom:0}
 
 </style>
-<link rel="manifest" href="./manifest.json">
+<link rel="manifest" href="./manifest.json?v=6.1">
 <meta name="theme-color" content="#1e3a8a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="RPSC Master">
-<link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png?v=6.1">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=6.1">
 </head>
 <body>
 <div id="top"></div>
@@ -342,17 +342,23 @@ nav{padding-bottom:env(safe-area-inset-bottom,0px)}
 
 
 <div id="boot-loader" style="max-width:420px;margin:80px auto;text-align:center;padding:24px;font-family:system-ui,sans-serif">
-  <img src="./icon-192.png" alt="RPSC Master" style="width:72px;height:72px;border-radius:18px;margin-bottom:10px;box-shadow:0 8px 20px rgba(30,58,138,.25)">
-  <h2 style="margin:0 0 6px;color:#0f172a">Rajasthan Exam Master</h2>
-  <p style="color:#64748b;font-size:14px">438 नोट्स कार्ड, 5,211 प्रश्न व ✨ विस्तृत हल लोड हो रहे हैं...</p>
+  <img src="./icon-192.png?v=6.1" alt="RPSC Master" style="width:72px;height:72px;border-radius:18px;margin-bottom:10px;box-shadow:0 8px 20px rgba(30,58,138,.25)">
+  <h2 style="margin:0 0 6px;color:#0f172a">Rajasthan Exam Master <span style="font-size:13px;color:#2563eb">(v6.1)</span></h2>
+  <p style="color:#64748b;font-size:14px">438 नोट्स कार्ड, 5,211 विस्तृत हल व ✨ Gemini AI लोड हो रहे हैं...</p>
 </div>
 <script src="./config.js"></script>
-<script src="./app_engine.js"></script>
+<script src="./app_engine.js?v=6.1"></script>
 <script>
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!reloaded) { reloaded = true; window.location.reload(); }
+  });
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").then(reg => { try { reg.update(); } catch(e){} }).catch(()=>{});
+  });
 }
-fetch("./data/content.json").then(r => r.json()).then(d => {
+fetch("./data/content.json?v=6.1").then(r => r.json()).then(d => {
   const b = document.getElementById("boot-loader"); if (b) b.remove();
   window.__RPSC_BOOT__(d);
 }).catch(err => {

@@ -468,6 +468,7 @@ const CARD_EN={
 })();
 
 
+const APP_VERSION = "v6.1 · 17 Dec";
 // Revamped Bilingual Study Engine — Supports HI / EN / BOTH (Dual Side-by-Side) Parity
 function classifyDiff(c, stem, exp){
   const s = String(stem || "");
@@ -887,7 +888,7 @@ function home(){
 
   return `
   <div class="hero">
-    <h1>${exName}</h1>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><h1>${exName}</h1><span class="ver-pill" style="background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.35);color:#fff;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;white-space:nowrap;flex:0 0 auto">${APP_VERSION}</span></div>
     <div class="sub">${CH.length} ${Lbtn("अध्याय","Chapters")} · ${totalCards} ${Lbtn("नोट्स कार्ड","Note Cards")} (${biCards} 🌐 HI=EN) · ${allFC.length} ${Lbtn("फ्लैशकार्ड","Flashcards")} · ${nq} ${Lbtn("प्रश्न","MCQs")} (${biQ} 🌐 HI=EN)</div>
     <div class="kpis">
       <div class="kpi"><b>${totalCards?Math.round(readCards/totalCards*100):0}%</b><span>${Lbtn("नोट्स पढ़े","Notes Read")} (${readCards}/${totalCards})</span></div>
@@ -1864,7 +1865,7 @@ function mock(){
 function render(){
   applyTheme();
   $("#top").innerHTML = `<div class="top-in">
-    <div class="brand-dot" title="Rajasthan Exam Master">R</div>
+    <div class="brand-dot" title="Rajasthan Exam Master v6.1 · 17 Dec">R</div>
     <select id="exsel" aria-label="Select Exam">${EXAMS.map(x => `<option value="${x.id}" ${x.id===S.exam?"selected":""}>${S.lang==="en"?x.nameEn:x.name}</option>`).join("")}</select>
     <div class="seg" role="group" aria-label="Language">
       <button class="${S.lang==="hi"?"on":""}" data-a="lang" data-k="hi">हिं</button>
@@ -2659,7 +2660,7 @@ function cloudModalHTML(){
     <div class="panel" style="max-width:440px;width:100%;max-height:90vh;overflow:auto;margin:0;box-shadow:0 20px 50px rgba(0,0,0,.35)">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
         <h3 style="margin:0">☁️ ${Lbtn("अकाउंट, क्लाउड सिंक व बैकअप","Account, Cloud Sync & Backup")}</h3>
-        <button class="btn ghost sm" data-a="cloud-close">✕</button>
+        <span class="mute" style="font-size:11.5px;font-weight:700">${APP_VERSION}</span><button class="btn ghost sm" data-a="cloud-close">✕</button>
       </div>
       ${CLOUD.msg ? `<div style="background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:8px 10px;font-size:12.5px;margin-bottom:10px">${CLOUD.msg}</div>` : ""}
       ${loggedIn ? `
