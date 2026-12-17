@@ -468,7 +468,7 @@ const CARD_EN={
 })();
 
 
-const APP_VERSION = "v6.1 · 17 Dec";
+const APP_VERSION = "v6.3 · 17 Dec";
 // Revamped Bilingual Study Engine — Supports HI / EN / BOTH (Dual Side-by-Side) Parity
 function classifyDiff(c, stem, exp){
   const s = String(stem || "");
@@ -1905,11 +1905,34 @@ function mock(){
 }
 
 /* ---------- RENDER + EVENTS ---------- */
+
+const FONT_SCALES = [0.9, 1.0, 1.14, 1.28, 1.42];
+const FONT_LABELS = ["A-", "A", "A+", "A++", "A+++"];
+function getFontIdx(){
+  let i = parseInt(LS.rpsc_font_idx, 10);
+  if(isNaN(i) || i < 0 || i >= FONT_SCALES.length) i = 1;
+  return i;
+}
+function applyFontScale(){
+  const i = getFontIdx();
+  if(typeof document !== "undefined" && document.documentElement){
+    document.documentElement.style.setProperty("--fs", String(FONT_SCALES[i]));
+  }
+}
+function stepFontScale(dir){
+  let i = getFontIdx();
+  if(dir === 0) i = (i + 1) % FONT_SCALES.length;
+  else i = Math.max(0, Math.min(FONT_SCALES.length - 1, i + dir));
+  try { LS.rpsc_font_idx = String(i); } catch(e){}
+  applyFontScale();
+  if(typeof pwaScheduleBackup === "function") pwaScheduleBackup();
+}
+
 function render(){
   applyTheme();
   applyFontScale();
   $("#top").innerHTML = `<div class="top-in">
-    <div class="brand-dot" title="Rajasthan Exam Master v6.2 · 17 Dec">R</div>
+    <div class="brand-dot" title="Rajasthan Exam Master v6.3 · 17 Dec">R</div>
     <select id="exsel" aria-label="Select Exam">${EXAMS.map(x => `<option value="${x.id}" ${x.id===S.exam?"selected":""}>${S.lang==="en"?x.nameEn:x.name}</option>`).join("")}</select>
     <div class="seg" role="group" aria-label="Language">
       <button class="${S.lang==="hi"?"on":""}" data-a="lang" data-k="hi">हिं</button>
