@@ -1222,20 +1222,96 @@ function getExpUI(ctxId){
 }
 function findRelatedCard(q){
   if(_relCardCache[q.id] !== undefined) return _relCardCache[q.id];
-  const ch = ALLCH.find(x => x.id === q.c) || CH.find(x => x.id === q.c);
-  if(!ch || !ch.cards || !ch.cards.length){ _relCardCache[q.id] = null; return null; }
   const rawTxt = (q.q + " " + q.ans + " " + (q.e || "") + " " + (q.q_en || "") + " " + (q.ans_en || "")).toLowerCase();
   const toks = Array.from(new Set(rawTxt.replace(/<[^>]+>/g," ").split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3)));
-  let best = { idx: 0, card: ch.cards[0], score: -1 };
-  ch.cards.forEach((d, idx) => {
-    const hay = ((d.t||"") + " " + (d.t_en||"") + " " + (d.s||"") + " " + (d.s_en||"") + " " + (d.p||[]).join(" ") + " " + (d.p_en||[]).join(" ") + " " + (d.x||"")).toLowerCase();
-    let sc = isCardBi(d) ? 1.5 : 0;
-    toks.forEach(w => { if(hay.includes(w)) sc += (w.length >= 5 ? 2 : 1); });
-    if(sc > best.score) best = { idx, card: d, score: sc };
-  });
-  const res = { ch, idx: best.idx, card: best.card, toks };
+  let chList = [];
+  const exactCh = ALLCH.find(x => x.id === q.c) || CH.find(x => x.id === q.c);
+  if(exactCh && exactCh.cards && exactCh.cards.length){
+    chList = [exactCh];
+  } else if(q.c === "x"){
+    chList = ALLCH.filter(x => ["C","E","F","G","H","I","J","K","L","M","N","O","P"].includes(x.id) && x.cards && x.cards.length);
+  } else {
+    chList = ALLCH.filter(x => x.cards && x.cards.length);
+  }
+  if(!chList.length){ _relCardCache[q.id] = null; return null; }
+  let best = { ch: chList[0], idx: 0, card: chList[0].cards[0], score: -1 };
+  for(const ch of chList){
+    ch.cards.forEach((d, idx) => {
+      const hay = ((d.t||"") + " " + (d.t_en||"") + " " + (d.s||"") + " " + (d.s_en||"") + " " + (d.p||[]).join(" ") + " " + (d.p_en||[]).join(" ") + " " + (d.k||d.x||"")).toLowerCase();
+      let sc = isCardBi(d) ? 1.5 : 0;
+      toks.forEach(w => { if(hay.includes(w)) sc += (w.length >= 5 ? 2.5 : 1); });
+      if(sc > best.score) best = { ch, idx, card: d, score: sc };
+    });
+  }
+  const res = { ch: best.ch, idx: best.idx, card: best.card, toks };
   _relCardCache[q.id] = res;
   return res;
+}
+
+// Smart Option-by-Option Cross-Reference Lookup (Testbook-style distractor breakdown)
+let _optFactIdx = null;
+function getOptFactIdx(){
+  if(_optFactIdx) return _optFactIdx;
+  _optFactIdx = new Map();
+  const norm = s => String(s || "").toLowerCase().replace(/[\s\u00A0\-–—.,;:?!()\[\]{}'"’‘“”।|/]+/g, "").trim();
+  for(const q of ALLQZ){
+    const key = norm(q.ans);
+    if(key.length >= 3 && key.length <= 48 && !_optFactIdx.has(key)){
+      const cleanQ = q.q.replace(/\[4-विषय एकीकृत\]\s*/g, "").slice(0, 95);
+      _optFactIdx.set(key, { id: q.id, fact: cleanQ + (q.e ? " → " + q.e.slice(0, 110) : "") });
+    }
+  }
+  return _optFactIdx;
+}
+let _cardFactLines = null;
+function getCardFactLines(){
+  if(_cardFactLines) return _cardFactLines;
+  _cardFactLines = [];
+  for(const ch of ALLCH){
+    for(const d of (ch.cards || [])){
+      for(const pt of (d.p || [])){
+        const s = String(pt || "").trim();
+        if(s.length >= 18) _cardFactLines.push({ low: s.toLowerCase(), txt: s.slice(0, 150) });
+      }
+      for(const pr of (d.f || [])){
+        const s = (pr[0] + " → " + pr[1]).trim();
+        if(s.length >= 12) _cardFactLines.push({ low: s.toLowerCase(), txt: s.slice(0, 150) });
+      }
+      if(Array.isArray(d.tbl)){
+        for(let r = 1; r < d.tbl.length; r++){
+          const rowTxt = (d.tbl[r] || []).join(" : ").trim();
+          if(rowTxt.length >= 12) _cardFactLines.push({ low: rowTxt.toLowerCase(), txt: rowTxt.slice(0, 150) });
+        }
+      }
+    }
+  }
+  return _cardFactLines;
+}
+
+function explainWrongOption(optText, curQid, correctAns){
+  const norm = s => String(s || "").toLowerCase().replace(/[\s\u00A0\-–—.,;:?!()\[\]{}'"’‘“”।|/]+/g, "").trim();
+  const raw = String(optText || "").trim();
+  const k = norm(raw);
+  if(k.length >= 3){
+    // Tier 1: Exact answer match in 5,211 MCQs
+    const hit = getOptFactIdx().get(k);
+    if(hit && hit.id !== curQid){
+      return Lbtn("असली संबंध: ","Actual fact: ") + hit.fact;
+    }
+    // Tier 2: Direct mention in our 438-card encyclopedia (bullets, flashcards, tables)
+    const rawLow = raw.toLowerCase();
+    if(rawLow.length >= 4 && rawLow.length <= 42){
+      const lines = getCardFactLines();
+      const found = lines.find(x => x.low.includes(rawLow));
+      if(found) return Lbtn("संबंधित संदर्भ: ","Related context: ") + found.txt;
+    }
+    // Tier 3: Bilingual Glossary
+    if(typeof window !== "undefined" && Array.isArray(window.BI_DICT)){
+      const g = window.BI_DICT.find(([hi, en]) => norm(hi) === k || norm(en) === k);
+      if(g) return `${g[0]} = ${g[1]}`;
+    }
+  }
+  return Lbtn(`यह विकल्प प्रश्न के संदर्भ में सटीक नहीं है; इसके स्थान पर सही उत्तर "${correctAns}" है।`,`Not accurate for this question; the correct answer is "${correctAns}".`);
 }
 function pickBestBullets(card, toks, limit){
   const pts = card.p || [];
@@ -1280,12 +1356,79 @@ function buildInteractiveExp(q, isRight, ctxId){
     const tHi = card ? (card.k || card.x || "") : "";
     const tEn = card ? (card.k_en || card.x_en || "") : "";
     const trickHtml = (tHi || tEn)
-      ? `<div class="iexp-trick"><b>🧠 ${Lbtn("याद रखने की स्मार्ट ट्रिक","Smart Memory Trick")}:</b> ${tx(tHi, tEn)}</div>`
+      ? `<div class="iexp-trick"><b>⚡ ${Lbtn("हमेशा याद रखने की ट्रिक (Memory Hook)","Memory Trick")}:</b> ${tx(tHi, tEn)}</div>`
       : "";
-    body = `<div class="iexp-panel">
-      <div>${tx(q.e, q.e_en)}</div>
-      ${trickHtml}
-      ${savedNote ? `<div class="iexp-trick" style="border-left-color:var(--blue);background:var(--bluebg)"><b>📝 ${Lbtn("मेरा पर्सनल नोट","My Personal Note")}:</b> ${esc(savedNote)}</div>` : ""}
+
+    // 1. Direct Answer & Specific Reasoning
+    const directReason = tx(q.e, q.e_en) || Lbtn("इस प्रश्न का सटीक उत्तर ऊपर हाइलाइट किया गया है। नीचे इस पूरे टॉपिक को बिल्कुल शून्य से समझें।","The exact correct answer is highlighted above. Review the complete concept breakdown below.");
+
+    // 2. Zero-Knowledge Complete Concept Story + Comparison Table (from matched Note Card & Chapter)
+    let conceptHtml = "";
+    if(card){
+      const chIntro = (ch && ch.intro) ? `<div class="mute" style="font-size:12px;margin-bottom:5px">📂 ${Lbtn("अध्याय पृष्ठभूमि","Chapter Context")}: ${esc(ch.intro.slice(0, 180))}</div>` : "";
+      const storyHtml = (Array.isArray(card.story) && card.story.length)
+        ? card.story.slice(0, 2).map((p, idx) => `<div class="tb-story">${tx(p, card.story_en ? card.story_en[idx] : null)}</div>`).join("") : "";
+      const tblHtml = card.tbl ? renderTable(card.tbl, card.tbl_en) : "";
+      conceptHtml = `<div class="tb-sec concept">
+        <div class="tb-hdr">📖 ${Lbtn("बिल्कुल शून्य से पूरा टॉपिक समझें (Zero-to-Hero)","Complete Topic from Zero (Beginner Guide)")}: ${tx(card.t, card.t_en, true)}</div>
+        ${chIntro}
+        <div style="font-weight:600">${tx(card.s, card.s_en)}</div>
+        ${storyHtml}
+        ${tblHtml}
+      </div>`;
+    }
+
+    // 3. Testbook-Style All Key Points (up to 6 bullets)
+    let keyPtsHtml = "";
+    if(card && card.p && card.p.length){
+      const bestPts = pickBestBullets(card, rel.toks, 6);
+      keyPtsHtml = `<div class="tb-sec keypts">
+        <div class="tb-hdr">🔑 ${Lbtn("परीक्षा में पूछे जाने वाले सभी मुख्य बिंदु (Key Points)","All Key Points for Exam")}</div>
+        <ul class="iexp-facts">${bestPts.map(b => `<li>${tx(b.p, b.pe)}</li>`).join("")}</ul>
+      </div>`;
+    }
+
+    // 4. Deep 4-Tier Option-by-Option Elimination
+    const wrongOpts = (q.opts || []).filter(o => !o.ok);
+    const optsHtml = wrongOpts.length ? `<div class="tb-sec opts">
+      <div class="tb-hdr">❌ ${Lbtn("बाकी 3 विकल्प क्यों गलत हैं — विस्तृत विश्लेषण","Why Other 3 Options Are Wrong (Detailed Breakdown)")}</div>
+      ${wrongOpts.map(o => `<div class="tb-opt-row"><b>✗ ${optText(o)}</b> — <span class="mute">${esc(explainWrongOption(o.hi, q.id, q.ans))}</span></div>`).join("")}
+    </div>` : "";
+
+    // 5. Additional Information (Up to 5 Bonus Exam Q->A Facts)
+    let addInfoHtml = "";
+    const bonusPairs = [];
+    if(card && card.f && card.f.length){
+      card.f.slice(0, 5).forEach((pr, idx) => bonusPairs.push({
+        q: pr[0], a: pr[1],
+        qe: card.f_en && card.f_en[idx] ? card.f_en[idx][0] : null,
+        ae: card.f_en && card.f_en[idx] ? card.f_en[idx][1] : null
+      }));
+    }
+    if(bonusPairs.length < 3){
+      ALLQZ.filter(x => x.c === q.c && x.id !== q.id).slice(0, 4 - bonusPairs.length).forEach(x => {
+        bonusPairs.push({ q: x.q, a: x.ans, qe: x.q_en, ae: x.ans_en });
+      });
+    }
+    if(bonusPairs.length){
+      addInfoHtml = `<div class="tb-sec addinfo">
+        <div class="tb-hdr">📌 ${Lbtn(`अतिरिक्त जानकारी — 1 प्रश्न से ${bonusPairs.length} और पक्के तथ्य याद करें`,`Additional Info — Learn ${bonusPairs.length} More Exam Facts`)}</div>
+        ${bonusPairs.map(pr => `<div class="tb-add-item"><b>• ${tx(pr.q, pr.qe, true)}</b> → <span style="color:var(--goodink);font-weight:700">${tx(pr.a, pr.ae, true)}</span></div>`).join("")}
+      </div>`;
+    }
+
+    body = `<div class="tb-wrap">
+      <div class="tb-sec">
+        <div class="tb-hdr">✅ ${Lbtn("सही उत्तर व सटीक व्याख्या","Correct Answer & Explanation")}</div>
+        <div style="font-weight:700;color:var(--goodink);margin-bottom:4px">✔ ${tx(q.ans, q.ans_en, true)}</div>
+        <div>${directReason}</div>
+        ${trickHtml}
+        ${savedNote ? `<div class="iexp-trick" style="border-left-color:var(--blue);background:var(--bluebg)"><b>📝 ${Lbtn("मेरा पर्सनल नोट","My Personal Note")}:</b> ${esc(savedNote)}</div>` : ""}
+      </div>
+      ${conceptHtml}
+      ${keyPtsHtml}
+      ${optsHtml}
+      ${addInfoHtml}
     </div>`;
   } else if(ui.tab === "facts"){
     if(card){
@@ -1348,7 +1491,7 @@ function buildInteractiveExp(q, isRight, ctxId){
       </span>
     </div>
     <div class="iexp-tabs">
-      <button class="iexp-tab ${ui.tab==="main"?"on":""}" data-a="iexp-tab" data-k="${ctxId}|main">💡 ${Lbtn("व्याख्या + ट्रिक","Explain + Trick")}</button>
+      <button class="iexp-tab ${ui.tab==="main"?"on":""}" data-a="iexp-tab" data-k="${ctxId}|main">📘 ${Lbtn("विस्तृत हल (Zero-to-Hero)","Full Solution")}</button>
       <button class="iexp-tab ${ui.tab==="facts"?"on":""}" data-a="iexp-tab" data-k="${ctxId}|facts">📌 ${Lbtn("अतिरिक्त तथ्य","Extra Facts")}</button>
       <button class="iexp-tab ${ui.tab==="quiz"?"on":""}" data-a="iexp-tab" data-k="${ctxId}|quiz">⚡ ${Lbtn("तुरंत जांचें","Quick Recall")}</button>
       <button class="iexp-tab ${ui.tab==="note"?"on":""}" data-a="iexp-tab" data-k="${ctxId}|note">📝 ${Lbtn("मेरा नोट","My Note")}${savedNote?" ✓":""}</button>
