@@ -1256,10 +1256,13 @@ function getOptFactIdx(){
   _optFactIdx = new Map();
   const norm = s => String(s || "").toLowerCase().replace(/[\s\u00A0\-–—.,;:?!()\[\]{}'"’‘“”।|/]+/g, "").trim();
   for(const q of ALLQZ){
-    const key = norm(q.ans);
-    if(key.length >= 3 && key.length <= 48 && !_optFactIdx.has(key)){
-      const cleanQ = q.q.replace(/\[4-विषय एकीकृत\]\s*/g, "").slice(0, 95);
-      _optFactIdx.set(key, { id: q.id, fact: cleanQ + (q.e ? " → " + q.e.slice(0, 110) : "") });
+    const keys = [norm(q.ans), norm(q.ans_en)].filter(k => k.length >= 3 && k.length <= 48);
+    const cleanQ = String(q.q || "").replace(/\[4-विषय एकीकृत\]\s*/g, "").slice(0, 95);
+    const cleanQEn = String(q.q_en || "").replace(/\[4-Subject Integrated\]\s*/g, "").slice(0, 95);
+    const hiFact = cleanQ + (q.e ? " → " + q.e.slice(0, 120) : "");
+    const enFact = cleanQEn ? (cleanQEn + (q.e_en ? " → " + q.e_en.slice(0, 120) : (q.ans_en ? " → " + q.ans_en : ""))) : "";
+    for(const key of keys){
+      if(!_optFactIdx.has(key)) _optFactIdx.set(key, { id: q.id, hi: hiFact, en: enFact });
     }
   }
   return _optFactIdx;
@@ -1270,18 +1273,23 @@ function getCardFactLines(){
   _cardFactLines = [];
   for(const ch of ALLCH){
     for(const d of (ch.cards || [])){
-      for(const pt of (d.p || [])){
-        const s = String(pt || "").trim();
-        if(s.length >= 18) _cardFactLines.push({ low: s.toLowerCase(), txt: s.slice(0, 150) });
+      for(let i = 0; i < (d.p || []).length; i++){
+        const hi = String(d.p[i] || "").trim();
+        const en = String((d.p_en && d.p_en[i]) || "").trim();
+        if(hi.length >= 18) _cardFactLines.push({ low: (hi + " " + en).toLowerCase(), hi: hi.slice(0, 155), en: en.slice(0, 155) });
       }
-      for(const pr of (d.f || [])){
-        const s = (pr[0] + " → " + pr[1]).trim();
-        if(s.length >= 12) _cardFactLines.push({ low: s.toLowerCase(), txt: s.slice(0, 150) });
+      for(let i = 0; i < (d.f || []).length; i++){
+        const pr = d.f[i];
+        const pe = d.f_en && d.f_en[i];
+        const hi = (pr[0] + " → " + pr[1]).trim();
+        const en = pe ? (pe[0] + " → " + pe[1]).trim() : "";
+        if(hi.length >= 12) _cardFactLines.push({ low: (hi + " " + en).toLowerCase(), hi: hi.slice(0, 155), en: en.slice(0, 155) });
       }
       if(Array.isArray(d.tbl)){
         for(let r = 1; r < d.tbl.length; r++){
-          const rowTxt = (d.tbl[r] || []).join(" : ").trim();
-          if(rowTxt.length >= 12) _cardFactLines.push({ low: rowTxt.toLowerCase(), txt: rowTxt.slice(0, 150) });
+          const hi = (d.tbl[r] || []).join(" : ").trim();
+          const en = (d.tbl_en && d.tbl_en[r]) ? d.tbl_en[r].join(" : ").trim() : "";
+          if(hi.length >= 12) _cardFactLines.push({ low: (hi + " " + en).toLowerCase(), hi: hi.slice(0, 155), en: en.slice(0, 155) });
         }
       }
     }
@@ -1289,30 +1297,47 @@ function getCardFactLines(){
   return _cardFactLines;
 }
 
-function explainWrongOption(optText, curQid, correctAns){
+function explainWrongOption(optObj, curQid, q){
   const norm = s => String(s || "").toLowerCase().replace(/[\s\u00A0\-–—.,;:?!()\[\]{}'"’‘“”।|/]+/g, "").trim();
-  const raw = String(optText || "").trim();
-  const k = norm(raw);
-  if(k.length >= 3){
+  const hiOpt = typeof optObj === "string" ? optObj : String((optObj && optObj.hi) || "");
+  const enOpt = typeof optObj === "string" ? "" : String((optObj && optObj.en) || "");
+  const kHi = norm(hiOpt), kEn = norm(enOpt);
+  const ansHi = (q && q.ans) || "";
+  const ansEn = (q && q.ans_en) || "";
+  const fmtPair = (hiTxt, enTxt, labelHi, labelEn) => {
+    const cleanHi = esc(hiTxt || "");
+    const cleanEn = esc(enTxt || "");
+    if(S.lang === "en") return cleanEn ? `<b>${labelEn}:</b> ${cleanEn}` : (cleanHi ? `<b>${labelEn}:</b> ${cleanHi}` : "");
+    if(S.lang === "both" && cleanEn && cleanEn !== cleanHi) return `<b>${labelHi}:</b> ${cleanHi}<br><span style="opacity:.9"><b>${labelEn}:</b> ${cleanEn}</span>`;
+    return `<b>${labelHi}:</b> ${cleanHi}`;
+  };
+  const keys = [kHi, kEn].filter(k => k.length >= 3);
+  if(keys.length){
     // Tier 1: Exact answer match in 5,211 MCQs
-    const hit = getOptFactIdx().get(k);
-    if(hit && hit.id !== curQid){
-      return Lbtn("असली संबंध: ","Actual fact: ") + hit.fact;
+    for(const k of keys){
+      const hit = getOptFactIdx().get(k);
+      if(hit && hit.id !== curQid){
+        return fmtPair(hit.hi, hit.en, "असली संबंध", "Actual fact");
+      }
     }
     // Tier 2: Direct mention in our 438-card encyclopedia (bullets, flashcards, tables)
-    const rawLow = raw.toLowerCase();
-    if(rawLow.length >= 4 && rawLow.length <= 42){
+    const lows = [hiOpt.trim().toLowerCase(), enOpt.trim().toLowerCase()].filter(x => x.length >= 4 && x.length <= 42);
+    if(lows.length){
       const lines = getCardFactLines();
-      const found = lines.find(x => x.low.includes(rawLow));
-      if(found) return Lbtn("संबंधित संदर्भ: ","Related context: ") + found.txt;
+      const found = lines.find(x => lows.some(l => x.low.includes(l)));
+      if(found) return fmtPair(found.hi, found.en, "संबंधित संदर्भ", "Related context");
     }
     // Tier 3: Bilingual Glossary
     if(typeof window !== "undefined" && Array.isArray(window.BI_DICT)){
-      const g = window.BI_DICT.find(([hi, en]) => norm(hi) === k || norm(en) === k);
-      if(g) return `${g[0]} = ${g[1]}`;
+      const g = window.BI_DICT.find(([hi, en]) => keys.includes(norm(hi)) || keys.includes(norm(en)));
+      if(g) return esc(`${g[0]} = ${g[1]}`);
     }
   }
-  return Lbtn(`यह विकल्प प्रश्न के संदर्भ में सटीक नहीं है; इसके स्थान पर सही उत्तर "${correctAns}" है।`,`Not accurate for this question; the correct answer is "${correctAns}".`);
+  const hiFb = `यह विकल्प प्रश्न के संदर्भ में सटीक नहीं है; इसके स्थान पर सही उत्तर "${ansHi}" है।`;
+  const enFb = `This option is incorrect for this question; the right answer is "${ansEn || ansHi}".`;
+  if(S.lang === "en") return esc(enFb);
+  if(S.lang === "both") return esc(hiFb) + `<br><span style="opacity:.9">${esc(enFb)}</span>`;
+  return esc(hiFb);
 }
 function pickBestBullets(card, toks, limit){
   const pts = card.p || [];
@@ -1360,13 +1385,31 @@ function buildInteractiveExp(q, isRight, ctxId){
       ? `<div class="iexp-trick"><b>⚡ ${Lbtn("हमेशा याद रखने की ट्रिक (Memory Hook)","Memory Trick")}:</b> ${tx(tHi, tEn)}</div>`
       : "";
 
-    // 1. Direct Answer & Specific Reasoning
-    const directReason = tx(q.e, q.e_en) || Lbtn("इस प्रश्न का सटीक उत्तर ऊपर हाइलाइट किया गया है। नीचे इस पूरे टॉपिक को बिल्कुल शून्य से समझें।","The exact correct answer is highlighted above. Review the complete concept breakdown below.");
+    // 1. Direct Answer & Specific Reasoning (FULLY BILINGUAL fallback)
+    const rawEnExp = String(q.e_en || "").replace(/^✔\s*/, "").trim();
+    let enExpSynth = rawEnExp;
+    if(enExpSynth.length < 45){
+      const eParts = [];
+      if(enExpSynth) eParts.push(enExpSynth.endsWith(".") ? enExpSynth : enExpSynth + ".");
+      else if(q.ans_en) eParts.push(`The correct answer is "${q.ans_en}".`);
+      if(card && card.s_en && !eParts.join(" ").includes(card.s_en.slice(0, 22))) eParts.push(card.s_en);
+      else if(card && card.p_en && card.p_en[0]) eParts.push(card.p_en[0]);
+      if(card && card.k_en && eParts.join(" ").length < 95) eParts.push("Key takeaway: " + card.k_en);
+      enExpSynth = eParts.join(" ").trim();
+    }
+    const directReason = tx(q.e, enExpSynth || null) || Lbtn("इस प्रश्न का सटीक उत्तर ऊपर हाइलाइट किया गया है। नीचे इस पूरे टॉपिक को बिल्कुल शून्य से समझें।","The exact correct answer is highlighted above. Review the complete concept breakdown below.");
 
     // 2. Zero-Knowledge Complete Concept Story + Comparison Table (from matched Note Card & Chapter)
     let conceptHtml = "";
     if(card){
-      const chIntro = (ch && ch.intro) ? `<div class="mute" style="font-size:12px;margin-bottom:5px">📂 ${Lbtn("अध्याय पृष्ठभूमि","Chapter Context")}: ${esc(ch.intro.slice(0, 180))}</div>` : "";
+      const chEnName = (ch && EN[ch.id]) ? EN[ch.id] : "";
+      const chIntro = (ch && ch.intro)
+        ? (S.lang === "en"
+            ? (chEnName ? `<div class="mute" style="font-size:12px;margin-bottom:5px">📂 Chapter: ${esc(chEnName)}</div>` : "")
+            : (S.lang === "both"
+                ? `<div class="mute" style="font-size:12px;margin-bottom:5px">📂 अध्याय पृष्ठभूमि: ${esc(ch.intro.slice(0, 160))}${chEnName ? `<br>Chapter: ${esc(chEnName)}` : ""}</div>`
+                : `<div class="mute" style="font-size:12px;margin-bottom:5px">📂 अध्याय पृष्ठभूमि: ${esc(ch.intro.slice(0, 180))}</div>`))
+        : "";
       const storyHtml = (Array.isArray(card.story) && card.story.length)
         ? card.story.slice(0, 2).map((p, idx) => `<div class="tb-story">${tx(p, card.story_en ? card.story_en[idx] : null)}</div>`).join("") : "";
       const tblHtml = card.tbl ? renderTable(card.tbl, card.tbl_en) : "";
@@ -1393,7 +1436,7 @@ function buildInteractiveExp(q, isRight, ctxId){
     const wrongOpts = (q.opts || []).filter(o => !o.ok);
     const optsHtml = wrongOpts.length ? `<div class="tb-sec opts">
       <div class="tb-hdr">❌ ${Lbtn("बाकी 3 विकल्प क्यों गलत हैं — विस्तृत विश्लेषण","Why Other 3 Options Are Wrong (Detailed Breakdown)")}</div>
-      ${wrongOpts.map(o => `<div class="tb-opt-row"><b>✗ ${optText(o)}</b> — <span class="mute">${esc(explainWrongOption(o.hi, q.id, q.ans))}</span></div>`).join("")}
+      ${wrongOpts.map(o => `<div class="tb-opt-row"><b>✗ ${optText(o)}</b> — <span class="mute">${explainWrongOption(o, q.id, q)}</span></div>`).join("")}
     </div>` : "";
 
     // 5. Additional Information (Up to 5 Bonus Exam Q->A Facts)
@@ -1864,8 +1907,9 @@ function mock(){
 /* ---------- RENDER + EVENTS ---------- */
 function render(){
   applyTheme();
+  applyFontScale();
   $("#top").innerHTML = `<div class="top-in">
-    <div class="brand-dot" title="Rajasthan Exam Master v6.1 · 17 Dec">R</div>
+    <div class="brand-dot" title="Rajasthan Exam Master v6.2 · 17 Dec">R</div>
     <select id="exsel" aria-label="Select Exam">${EXAMS.map(x => `<option value="${x.id}" ${x.id===S.exam?"selected":""}>${S.lang==="en"?x.nameEn:x.name}</option>`).join("")}</select>
     <div class="seg" role="group" aria-label="Language">
       <button class="${S.lang==="hi"?"on":""}" data-a="lang" data-k="hi">हिं</button>
@@ -1873,6 +1917,7 @@ function render(){
       <button class="${S.lang==="both"?"on":""}" data-a="lang" data-k="both">दोनों</button>
     </div>
     <button class="icon-btn ai-btn" data-a="ai-open" title="${Lbtn("Gemini AI गुरु (1-क्लिक में समझें)","Gemini AI Tutor (1-Click Explain)")}">✨</button>
+    <button class="icon-btn fs-btn" data-a="font-step" title="${Lbtn("अक्षर छोटे/बड़े करें (Text Size)","Change Text Size")}">${FONT_LABELS[getFontIdx()]}</button>
     <button class="icon-btn" data-a="gloss-open" title="${Lbtn("हिंदी↔English शब्दकोश","Bilingual Glossary")}">🔤</button>
     <button class="icon-btn" data-a="view-toggle" title="${S.viewMode==="desk"?Lbtn("मोबाइल व्यू में बदलें","Switch to Mobile View"):Lbtn("कंप्यूटर व्यू में बदलें","Switch to Computer View")}">${S.viewMode==="desk"?"💻":"📱"}</button>
     <button class="icon-btn" data-a="cloud-open" title="${Lbtn("क्लाउड अकाउंट व बैकअप","Cloud Account & Backup")}">${CLOUD.user ? "☁️✓" : "☁️"}</button>
@@ -1909,6 +1954,14 @@ document.addEventListener("click", e => {
     try { delete LS[progKey()]; delete LS[srsKey()]; } catch(err) {}
   }
   else if(a === "lang"){ S.lang = k; try { LS.mv_lang = S.lang; } catch(err) {} }
+  else if(a === "font-step"){ stepFontScale(0); }
+  else if(a === "font-dec"){ stepFontScale(-1); }
+  else if(a === "font-inc"){ stepFontScale(1); }
+  else if(a === "cloud-copy-sql"){
+    const sql = `create table if not exists public.user_study_state (\n  user_id uuid primary key references auth.users(id) on delete cascade,\n  payload jsonb not null default '{}'::jsonb,\n  updated_at timestamptz not null default now()\n);\nalter table public.user_study_state enable row level security;\ngrant usage on schema public to authenticated;\ngrant select, insert, update on public.user_study_state to authenticated;\ndrop policy if exists "own_state_rw" on public.user_study_state;\ncreate policy "own_state_rw" on public.user_study_state for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);`;
+    try { navigator.clipboard.writeText(sql); CLOUD.msg = Lbtn("✓ SQL कॉपी हो गया! Supabase → SQL Editor में पेस्ट करके Run दबाएँ।","✓ SQL copied! Paste in Supabase → SQL Editor and click Run."); } catch(err){ CLOUD.msg = Lbtn("कृपया नीचे दिया SQL कॉपी करके Supabase SQL Editor में Run करें।","Please copy the SQL below and run it in Supabase SQL Editor."); }
+    render(); return;
+  }
   else if(a === "theme"){ S.theme = S.theme === "dark" ? "light" : "dark"; try { LS.mv_theme = S.theme; } catch(err) {} }
   else if(a === "view-toggle"){ S.viewMode = S.viewMode === "desk" ? "mob" : "desk"; try { LS.mv_view = S.viewMode; } catch(err) {} }
   else if(a === "gloss-open"){ S.glossOpen = true; S.glossQ = ""; }
@@ -2579,7 +2632,16 @@ async function cloudAuth(mode){
       body: JSON.stringify({ email, password })
     });
     const data = await res.json();
-    if(!res.ok) throw new Error(data.error_description || data.msg || data.message || ("HTTP " + res.status));
+    if(!res.ok){
+      const rawMsg = data.error_description || data.msg || data.message || ("HTTP " + res.status);
+      if(/already registered|already exists/i.test(rawMsg)){
+        throw new Error(Lbtn("यह ईमेल पहले से रजिस्टर है — कृपया 'लॉगिन' बटन दबाएँ।","This email is already registered — please tap Sign In."));
+      }
+      if(res.status === 403){
+        throw new Error(Lbtn("Supabase से 403 Error मिला — कृपया Supabase Auth में Email Signups ऑन करें या नीचे 'SQL कॉपी करें' चलाएँ।","HTTP 403 from Supabase — enable Email Signups in Supabase Auth or run the SQL fix below."));
+      }
+      throw new Error(rawMsg);
+    }
     if(data.access_token){
       CLOUD.token = data.access_token;
       CLOUD.user = { id: data.user.id, email: data.user.email };
@@ -2630,7 +2692,14 @@ async function cloudSyncNow(){
       headers: { ...headers, "Prefer": "resolution=merge-duplicates" },
       body: JSON.stringify({ user_id: CLOUD.user.id, payload, updated_at: new Date().toISOString() })
     });
-    if(!pRes.ok) throw new Error("Sync HTTP " + pRes.status);
+    if(!pRes.ok){
+      if(pRes.status === 401 || pRes.status === 403){
+        CLOUD.sqlHelp = true;
+        throw new Error(Lbtn("खाता लॉगिन हो गया ✓ लेकिन Supabase टेबल परमिशन बाकी है (HTTP " + pRes.status + ")। नीचे 'SQL कॉपी करें' दबाकर Supabase SQL Editor में 1 बार Run करें।","Signed in ✓ but Supabase table permission is missing (HTTP " + pRes.status + "). Tap 'Copy SQL Fix' below & run it once in Supabase SQL Editor."));
+      }
+      throw new Error("Sync HTTP " + pRes.status);
+    }
+    CLOUD.sqlHelp = false;
     CLOUD.lastSync = new Date().toLocaleString();
     try { LS.rpsc_supa_last = CLOUD.lastSync; } catch(e){}
     CLOUD.msg = Lbtn("✓ क्लाउड सिंक पूर्ण! (नोट्स, बुकमार्क, SRS व स्कोर सुरक्षित)","✓ Cloud sync complete! (Notes, bookmarks, SRS & scores saved)");
@@ -2663,6 +2732,17 @@ function cloudModalHTML(){
         <span class="mute" style="font-size:11.5px;font-weight:700">${APP_VERSION}</span><button class="btn ghost sm" data-a="cloud-close">✕</button>
       </div>
       ${CLOUD.msg ? `<div style="background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:8px 10px;font-size:12.5px;margin-bottom:10px">${CLOUD.msg}</div>` : ""}
+      ${CLOUD.sqlHelp ? `<div style="background:var(--note);border:1.5px solid var(--noteline);border-radius:10px;padding:9px 10px;font-size:12px;margin-bottom:10px;color:var(--noteink)">
+        <b>🔧 ${Lbtn("Supabase 403 फ़िक्स (सिर्फ 1 बार):","Supabase 403 Fix (One-time):")}</b> ${Lbtn("नीचे कॉपी करके Supabase → SQL Editor → Run दबाएँ।","Copy below & paste in Supabase → SQL Editor → Run.")}
+        <button class="btn warn sm" data-a="cloud-copy-sql" style="margin-top:6px;width:100%">📋 ${Lbtn("SQL कॉपी करें (403 ठीक करने के लिए)","Copy SQL Fix (Solve 403)")}</button>
+      </div>` : ""}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:7px 10px;margin-bottom:10px">
+        <span style="font-size:12.5px;font-weight:700">🔠 ${Lbtn("अक्षर साइज","Text Size")}: <b>${Math.round(FONT_SCALES[getFontIdx()]*100)}%</b></span>
+        <span style="display:flex;gap:6px">
+          <button class="btn ghost sm" data-a="font-dec" style="padding:3px 10px">A-</button>
+          <button class="btn ghost sm" data-a="font-inc" style="padding:3px 10px">A+</button>
+        </span>
+      </div>
       ${loggedIn ? `
         <div style="background:var(--bg);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px">
           <div style="font-size:13px;font-weight:700">👤 ${esc(CLOUD.user.email)}</div>

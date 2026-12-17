@@ -325,29 +325,44 @@ nav{padding-bottom:env(safe-area-inset-bottom,0px)}
 .tb-add-item{font-size:13px;padding:5px 0;border-bottom:1px dashed rgba(124,58,237,.2);line-height:1.5}
 .tb-add-item:last-child{border-bottom:0;padding-bottom:0}
 
+
+/* Dynamic User Text Size Scaling (A- / A+) */
+:root{--fs:1}
+#app .q{font-size:calc(17.5px * var(--fs))}
+#app .opt{font-size:calc(15px * var(--fs))}
+#app .body,#app .body p,#app .body li,#app .simple,#app .story p,#app .intro,#app .exbox{font-size:calc(15.5px * var(--fs))}
+#app .tb-sec,#app .tb-story,#app .tb-opt-row,#app .tb-add-item,#app .iexp-panel,#app .iexp-trick,#app .iexp-facts li,#app .iexp{font-size:calc(14px * var(--fs))}
+#app .tb-hdr{font-size:calc(13px * var(--fs))}
+#app .fc{font-size:calc(19px * var(--fs))}
+#app table{font-size:calc(14.5px * var(--fs))}
+#app .nh{font-size:calc(16.5px * var(--fs))}
+.fs-btn{font-weight:900!important;font-size:13px!important;letter-spacing:-.02em;width:auto!important;min-width:34px;padding:0 7px!important}
+@media (max-width:640px){
+  .top-in{flex-wrap:wrap;gap:5px;padding:6px 8px}
+  #top select{min-width:125px}
+}
+
 </style>
-<link rel="manifest" href="./manifest.json?v=6.1">
+<link rel="manifest" href="./manifest.json">
 <meta name="theme-color" content="#1e3a8a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="RPSC Master">
-<link rel="apple-touch-icon" href="./icon-192.png?v=6.1">
-<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=6.1">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
 </head>
 <body>
 <div id="top"></div>
 <div id="app"><div id="view"></div></div>
 <nav><div id="nav"></div></nav>
-
-
 <div id="boot-loader" style="max-width:420px;margin:80px auto;text-align:center;padding:24px;font-family:system-ui,sans-serif">
-  <img src="./icon-192.png?v=6.1" alt="RPSC Master" style="width:72px;height:72px;border-radius:18px;margin-bottom:10px;box-shadow:0 8px 20px rgba(30,58,138,.25)">
-  <h2 style="margin:0 0 6px;color:#0f172a">Rajasthan Exam Master <span style="font-size:13px;color:#2563eb">(v6.1)</span></h2>
-  <p style="color:#64748b;font-size:14px">438 नोट्स कार्ड, 5,211 विस्तृत हल व ✨ Gemini AI लोड हो रहे हैं...</p>
+  <img src="./icon-192.png" alt="RPSC Master" style="width:72px;height:72px;border-radius:18px;margin-bottom:10px;box-shadow:0 8px 20px rgba(30,58,138,.25)">
+  <h2 style="margin:0 0 6px;color:#0f172a">Rajasthan Exam Master <span style="font-size:13px;color:#2563eb">(v6.2)</span></h2>
+  <p style="color:#64748b;font-size:14px">438 नोट्स कार्ड, 5,211 द्विभाषी विस्तृत हल व ✨ Gemini AI लोड हो रहे हैं...</p>
 </div>
 <script src="./config.js"></script>
-<script src="./app_engine.js?v=6.1"></script>
+<script src="./app_engine.js?v=6.2"></script>
 <script>
 if ("serviceWorker" in navigator) {
   let reloaded = false;
