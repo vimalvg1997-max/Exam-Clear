@@ -342,6 +342,25 @@ nav{padding-bottom:env(safe-area-inset-bottom,0px)}
   #top select{min-width:125px}
 }
 
+
+/* v6.5 Card MCQ Test Mode & Precision Link Scroll Highlight */
+.ncard{scroll-margin-top:86px}
+.ncard-focus{outline:3px solid var(--purple);box-shadow:0 0 0 6px rgba(124,58,237,.18)!important;animation:ncPulse 1.5s ease}
+@keyframes ncPulse{0%{box-shadow:0 0 0 0 rgba(124,58,237,.5)}70%{box-shadow:0 0 0 12px rgba(124,58,237,0)}100%{box-shadow:0 0 0 6px rgba(124,58,237,.18)}}
+.chk-head{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.chk-dots{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0 10px}
+.chk-dot{min-width:28px;height:28px;padding:0 6px;border-radius:8px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font-size:12px;font-weight:800;cursor:pointer}
+.chk-dot.cur{border-color:var(--blue);background:var(--bluebg);color:var(--blueink);box-shadow:0 0 0 2px rgba(37,99,235,.22)}
+.chk-dot.ok{background:var(--goodbg);border-color:var(--good);color:var(--goodink)}
+.chk-dot.no{background:var(--badbg);border-color:var(--bad);color:var(--badink)}
+.chk-q{font-weight:700;font-size:calc(15.5px * var(--fs));line-height:1.5;margin:6px 0 10px;color:var(--ink)}
+.chk-opts{display:flex;flex-direction:column;gap:6px}
+.chk-opts .opt{margin:0;min-height:44px;padding:9px 11px;font-size:calc(14.2px * var(--fs))}
+.chk-fb{margin-top:9px;padding:9px 11px;border-radius:10px;font-size:calc(13.5px * var(--fs));line-height:1.55}
+.chk-fb.ok{background:var(--goodbg);color:var(--goodink);border:1px solid rgba(5,150,105,.3)}
+.chk-fb.no{background:var(--badbg);color:var(--badink);border:1px solid rgba(220,38,38,.3)}
+.chk-res{margin-top:10px;padding:10px 12px;border-radius:11px;background:var(--bluebg);border:1.5px solid rgba(37,99,235,.3);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+
 </style>
 <link rel="manifest" href="./manifest.json">
 <meta name="theme-color" content="#1e3a8a">
@@ -358,11 +377,11 @@ nav{padding-bottom:env(safe-area-inset-bottom,0px)}
 <nav><div id="nav"></div></nav>
 <div id="boot-loader" style="max-width:420px;margin:80px auto;text-align:center;padding:24px;font-family:system-ui,sans-serif">
   <img src="./icon-192.png" alt="RPSC Master" style="width:72px;height:72px;border-radius:18px;margin-bottom:10px;box-shadow:0 8px 20px rgba(30,58,138,.25)">
-  <h2 style="margin:0 0 6px;color:#0f172a">Rajasthan Exam Master <span style="font-size:13px;color:#2563eb">(v6.3)</span></h2>
+  <h2 style="margin:0 0 6px;color:#0f172a">Rajasthan Exam Master <span style="font-size:13px;color:#2563eb">(v6.5)</span></h2>
   <p style="color:#64748b;font-size:14px">438 नोट्स कार्ड, 5,211 द्विभाषी विस्तृत हल व ✨ Gemini AI लोड हो रहे हैं...</p>
 </div>
 <script src="./config.js"></script>
-<script src="./app_engine.js?v=6.3"></script>
+<script src="./app_engine.js?v=6.5"></script>
 <script>
 if ("serviceWorker" in navigator) {
   let reloaded = false;
@@ -373,7 +392,7 @@ if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").then(reg => { try { reg.update(); } catch(e){} }).catch(()=>{});
   });
 }
-fetch("./data/content.json?v=6.1").then(r => r.json()).then(d => {
+fetch("./data/content.json?v=6.4").then(r => r.json()).then(d => {
   const b = document.getElementById("boot-loader"); if (b) b.remove();
   window.__RPSC_BOOT__(d);
 }).catch(err => {

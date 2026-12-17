@@ -468,7 +468,7 @@ const CARD_EN={
 })();
 
 
-const APP_VERSION = "v6.3 · 17 Dec";
+const APP_VERSION = "v6.5 · 17 Dec";
 // Revamped Bilingual Study Engine — Supports HI / EN / BOTH (Dual Side-by-Side) Parity
 function classifyDiff(c, stem, exp){
   const s = String(stem || "");
@@ -929,20 +929,154 @@ function home(){
 }
 
 /* ---------- NOTES ---------- */
-function selfcheck(k, d){
-  let p = S.peek[k];
-  if(!p) p = S.peek[k] = {i:0, show:false};
-  const pair = d.f[p.i] || d.f[0];
-  const hasEn = Array.isArray(d.f_en) && d.f_en[p.i];
-  const qHtml = tx(pair[0], hasEn ? d.f_en[p.i][0] : null);
-  const aHtml = tx(pair[1], hasEn ? d.f_en[p.i][1] : null);
+const _cardQuizCache = {};
+function buildCardQuiz(c, d, cardIdx){
+  const k = c.id + ":" + cardIdx;
+  if(_cardQuizCache[k]) return _cardQuizCache[k];
+  const items = [];
+  const norm = s => String(s || "").toLowerCase().replace(/[\s.,;:?!'"()\-–—।]+/g, "").trim();
+
+  const pool = [];
+  const pushPool = (hi, en) => {
+    const h = String(hi || "").trim();
+    if(h.length >= 2 && h.length <= 130) pool.push({ hi: h, en: String(en || "").trim() });
+  };
+  (d.f || []).forEach((pr, idx) => pushPool(pr[1], d.f_en && d.f_en[idx] ? d.f_en[idx][1] : ""));
+  (c.cards || []).forEach(cd => {
+    if(cd === d) return;
+    (cd.f || []).forEach((pr, idx) => pushPool(pr[1], cd.f_en && cd.f_en[idx] ? cd.f_en[idx][1] : ""));
+  });
+  ALLQZ.filter(q => q.c === c.id).slice(0, 60).forEach(q => {
+    pushPool(q.ans, q.ans_en);
+    (q.opts || []).forEach(o => { if(!o.ok) pushPool(o.hi, o.en); });
+  });
+
+  (d.f || []).forEach((pr, idx) => {
+    const ansHi = String(pr[1] || "").trim();
+    const ansEn = (Array.isArray(d.f_en) && d.f_en[idx]) ? String(d.f_en[idx][1] || "").trim() : "";
+    const qHi = String(pr[0] || "").trim();
+    const qEn = (Array.isArray(d.f_en) && d.f_en[idx]) ? String(d.f_en[idx][0] || "").trim() : "";
+    const seen = new Set([norm(ansHi)]);
+    const wrongs = [];
+    const start = (cardIdx * 7 + idx * 5) % Math.max(1, pool.length);
+    for(let step = 0; step < pool.length && wrongs.length < 3; step++){
+      const cand = pool[(start + step) % pool.length];
+      const nk = norm(cand.hi);
+      if(nk && !seen.has(nk)){
+        seen.add(nk);
+        wrongs.push({ hi: cand.hi, en: cand.en, ok: false });
+      }
+    }
+    const fallbacks = [
+      { hi: "उपर्युक्त में से कोई नहीं", en: "None of the above", ok: false },
+      { hi: "केवल (A) और (B) दोनों", en: "Both (A) and (B)", ok: false },
+      { hi: "इनमें से कोई भी तथ्य सही नहीं", en: "None of these statements", ok: false }
+    ];
+    for(const fb of fallbacks){ if(wrongs.length < 3) wrongs.push(fb); }
+    const opts = seededShuffle([{ hi: ansHi, en: ansEn, ok: true }, ...wrongs.slice(0, 3)], (cardIdx + 1) * 97 + (idx + 1) * 31);
+    items.push({
+      q: qHi, q_en: qEn || null,
+      ans: ansHi, ans_en: ansEn || null,
+      opts,
+      e: (d.p && d.p[idx]) ? d.p[idx] : (d.s || ""),
+      e_en: (d.p_en && d.p_en[idx]) ? d.p_en[idx] : (d.s_en || null),
+      src: "fact"
+    });
+  });
+
+  const cardToks = new Set(String((d.t || "") + " " + (d.s || "")).toLowerCase().replace(/<[^>]+>/g, " ").split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 4));
+  const usedQ = new Set(items.map(x => norm(x.q)));
+  const scored = [];
+  for(const q of ALLQZ){
+    if(q.c !== c.id) continue;
+    const nq = norm(q.q);
+    if(usedQ.has(nq)) continue;
+    const hay = (q.q + " " + q.ans).toLowerCase();
+    let sc = 0;
+    cardToks.forEach(w => { if(hay.includes(w)) sc++; });
+    if(sc >= 2) scored.push({ q, sc });
+  }
+  scored.sort((a, b) => b.sc - a.sc);
+  for(const s of scored.slice(0, 6)){
+    const q = s.q;
+    items.push({
+      q: q.q, q_en: q.q_en || null,
+      ans: q.ans, ans_en: q.ans_en || null,
+      opts: seededShuffle(q.opts.map(o => ({ hi: o.hi, en: o.en || "", ok: o.ok })), q.id * 13 + 7),
+      e: q.e || "", e_en: q.e_en || null,
+      src: "pyq"
+    });
+  }
+  _cardQuizCache[k] = items;
+  return items;
+}
+
+function getCardQuizState(k, total){
+  let st = S.peek[k];
+  if(!st || !Array.isArray(st.ans) || st.ans.length !== total){
+    st = S.peek[k] = { i: 0, ans: Array(total).fill(null) };
+  }
+  if(st.i >= total) st.i = 0;
+  return st;
+}
+
+function selfcheck(k, d, c, cardIdx){
+  const chObj = c || chOf(k.split(":")[0]) || ALLCH.find(x => x.id === k.split(":")[0]);
+  const cIdx = (typeof cardIdx === "number") ? cardIdx : (+k.split(":")[1] || 0);
+  const quiz = chObj ? buildCardQuiz(chObj, d, cIdx) : [];
+  if(!quiz.length) return "";
+  const st = getCardQuizState(k, quiz.length);
+  const cur = quiz[st.i];
+  const picked = st.ans[st.i];
+  const answered = st.ans.filter(x => x !== null).length;
+  const correct = st.ans.reduce((acc, pick, idx) => acc + (pick !== null && quiz[idx].opts[pick] && quiz[idx].opts[pick].ok ? 1 : 0), 0);
+  const doneAll = answered === quiz.length;
+  const lets = ["A", "B", "C", "D"];
+
+  const dotsHtml = quiz.map((it, idx) => {
+    const pk = st.ans[idx];
+    let cls = "chk-dot";
+    if(idx === st.i) cls += " cur";
+    if(pk !== null) cls += (it.opts[pk] && it.opts[pk].ok) ? " ok" : " no";
+    return `<button class="${cls}" data-a="chk-go" data-k="${k}|${idx}">${idx + 1}</button>`;
+  }).join("");
+
+  const optsHtml = cur.opts.map((o, oi) => {
+    let cls = "opt";
+    if(picked !== null){
+      if(o.ok) cls += " right";
+      else if(oi === picked) cls += " wrong";
+    }
+    return `<button class="${cls}" data-a="chk-pick" data-k="${k}|${oi}" ${picked !== null ? "disabled" : ""}><span class="opt-l">${lets[oi]}</span><span>${optText(o)}</span></button>`;
+  }).join("");
+
+  const isRight = picked !== null && cur.opts[picked] && cur.opts[picked].ok;
+  const fbHtml = picked !== null ? `<div class="chk-fb ${isRight ? "ok" : "no"}">
+    <div><b>${isRight ? Lbtn("✓ बिल्कुल सही!","✓ Correct!") : Lbtn("✗ गलत — सही उत्तर: ","✗ Wrong — Correct: ") + tx(cur.ans, cur.ans_en, true)}</b></div>
+    ${cur.e ? `<div style="margin-top:4px;opacity:.95">${tx(cur.e, cur.e_en)}</div>` : ""}
+  </div>` : "";
+
+  const resHtml = doneAll ? `<div class="chk-res">
+    <div><b>🏆 ${Lbtn("कार्ड टेस्ट पूर्ण!","Card Quiz Complete!")}</b> · ${correct}/${quiz.length} (${Math.round(correct * 100 / quiz.length)}%)</div>
+    <button class="btn sm" data-a="chk-reset" data-k="${k}">🔄 ${Lbtn("फिर से टेस्ट दें","Retake Quiz")}</button>
+  </div>` : "";
+
   return `<div class="chk">
-    <small>🎯 ${Lbtn("खुद जाँचो (त्वरित स्व-परीक्षण)","Self-Check (Quick Recall)")} · ${p.i+1}/${d.f.length}</small>
-    <div><b>${qHtml}</b></div>
-    ${p.show ? `<div class="ans">${aHtml}</div>` : ""}
-    <div class="row">
-      <button class="btn ghost sm" data-a="peek" data-k="${k}">${p.show ? Lbtn("जवाब छुपाओ","Hide Answer") : Lbtn("जवाब देखो","Show Answer")}</button>
-      <button class="btn ghost sm" data-a="peekn" data-k="${k}">${Lbtn("अगला सवाल →","Next Question →")}</button>
+    <div class="chk-head">
+      <small style="margin:0">🎯 ${Lbtn("खुद जाँचो — MCQ टेस्ट मोड (हर तथ्य का प्रश्न)","Self-Check — MCQ Test Mode (Every Fact)")} · ${st.i + 1}/${quiz.length}</small>
+      <span style="display:flex;gap:6px;align-items:center">
+        <span class="badge bi">🏆 ${correct}/${answered || quiz.length}</span>
+        ${answered ? `<button class="btn ghost sm" style="padding:2px 8px;min-height:26px;font-size:11.5px" data-a="chk-reset" data-k="${k}">🔄</button>` : ""}
+      </span>
+    </div>
+    <div class="chk-dots">${dotsHtml}</div>
+    <div class="chk-q">${cur.src === "pyq" ? `<span class="badge" style="margin-right:5px;background:var(--purplebg);color:var(--purple)">PYQ</span>` : ""}${tx(cur.q, cur.q_en)}</div>
+    <div class="chk-opts">${optsHtml}</div>
+    ${fbHtml}
+    ${resHtml}
+    <div class="row" style="margin-top:8px">
+      <button class="btn ghost sm" data-a="chk-prev" data-k="${k}" ${st.i === 0 ? "disabled" : ""}>← ${Lbtn("पिछला","Prev")}</button>
+      <button class="btn sm" data-a="chk-next" data-k="${k}">${st.i + 1 < quiz.length ? Lbtn("अगला प्रश्न →","Next Q →") : Lbtn("पहला प्रश्न ↺","Back to Q1 ↺")}</button>
     </div>
   </div>`;
 }
@@ -982,14 +1116,14 @@ function ncard(c, d, i){
       ${ptsHtml}
       ${trickBox}
       ${lk(d, c.id, i)}
-      ${selfcheck(k, d)}
+      ${selfcheck(k, d, c, i)}
       <div class="row">
         <button class="btn ai-btn" data-a="ai-card" data-k="${k}">✨ ${Lbtn("Gemini AI से 1-क्लिक में समझें","Explain with Gemini AI (1-Click)")}</button>
         <button class="btn ${S.read[k]?"ghost":"good"}" data-a="read" data-k="${k}">${S.read[k] ? Lbtn("✓ पढ़ा हुआ (हटाएँ)","✓ Marked Read (Undo)") : Lbtn("समझ गया — पढ़ा हुआ चिह्नित करें ✓","Mark as Read ✓")}</button>
       </div>
     </div>`;
   }
-  return `<section class="ncard ${S.read[k]?"done":""}" style="--c:${c.color}">
+  return `<section id="nc_${c.id}_${i}" class="ncard ${S.read[k]?"done":""} ${S.focusCard===k?"ncard-focus":""}" style="--c:${c.color}">
     <div class="nh-wrap">
       <button class="nh" data-a="toggle" data-k="${k}">
         <span>${S.read[k]?"✅ ":""}${tx(d.t, d.t_en, true)}</span>
@@ -1005,7 +1139,7 @@ function ncard(c, d, i){
 }
 
 function notes(){
-  const c = chOf(S.ch) || CH[0];
+  const c = chOf(S.ch) || ALLCH.find(x => x.id === S.ch) || CH[0];
   const q = S.search.trim().toLowerCase();
   const matchCard = (ch, d, i) => {
     const k = ch.id + ":" + i;
@@ -1928,11 +2062,39 @@ function stepFontScale(dir){
   if(typeof pwaScheduleBackup === "function") pwaScheduleBackup();
 }
 
+function jumpToCard(cid, ix){
+  const key = cid + ":" + ix;
+  S.tab = "notes";
+  S.ch = cid;
+  S.nFilter = "all";
+  S.search = "";
+  S.open = {};
+  S.open[key] = true;
+  S.focusCard = key;
+  delete S.peek[key];
+  render();
+  saveProgress();
+  try {
+    const doScroll = () => {
+      const el = document.getElementById("nc_" + cid + "_" + ix);
+      if(el && typeof el.scrollIntoView === "function"){
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      const chip = document.querySelector('.chip.on');
+      if(chip && typeof chip.scrollIntoView === "function"){
+        chip.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+      }
+    };
+    if(typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(doScroll, 45));
+    else setTimeout(doScroll, 50);
+  } catch(e){}
+}
+
 function render(){
   applyTheme();
   applyFontScale();
   $("#top").innerHTML = `<div class="top-in">
-    <div class="brand-dot" title="Rajasthan Exam Master v6.3 · 17 Dec">R</div>
+    <div class="brand-dot" title="Rajasthan Exam Master v6.5 · 17 Dec">R</div>
     <select id="exsel" aria-label="Select Exam">${EXAMS.map(x => `<option value="${x.id}" ${x.id===S.exam?"selected":""}>${S.lang==="en"?x.nameEn:x.name}</option>`).join("")}</select>
     <div class="seg" role="group" aria-label="Language">
       <button class="${S.lang==="hi"?"on":""}" data-a="lang" data-k="hi">हिं</button>
@@ -2032,27 +2194,44 @@ document.addEventListener("click", e => {
       const [cid, idxs] = k.split(":");
       const cc = chOf(cid);
       if(cc && cc.cards[+idxs]){
-        S.peek[k] = {i: Math.floor(Math.random() * cc.cards[+idxs].f.length), show: false};
+        S.focusCard = k;
       }
     }
   }
   else if(a === "jump"){
     const [cid, ix] = k.split(":");
-    S.tab = "notes"; S.ch = cid; S.search = "";
-    const key = cid + ":" + ix;
-    S.open[key] = true;
-    S.peek[key] = {i:0, show:false};
-    window.scrollTo(0, 0);
+    jumpToCard(cid, ix);
+    return;
   }
   else if(a === "read"){ S.read[k] = !S.read[k]; }
-  else if(a === "peek"){ S.peek[k].show = !S.peek[k].show; }
-  else if(a === "peekn"){
-    const [cid, idxs] = k.split(":");
-    const cc = chOf(cid);
-    if(cc && cc.cards[+idxs]){
-      const d = cc.cards[+idxs];
-      S.peek[k] = {i: (S.peek[k].i + 1) % d.f.length, show: false};
+  else if(a === "chk-pick"){
+    const [ck, oi] = k.split("|");
+    const [cid, ix] = ck.split(":");
+    const cc = chOf(cid) || ALLCH.find(x => x.id === cid);
+    if(cc && cc.cards[+ix]){
+      const quiz = buildCardQuiz(cc, cc.cards[+ix], +ix);
+      const st = getCardQuizState(ck, quiz.length);
+      if(st.ans[st.i] === null) st.ans[st.i] = +oi;
     }
+  }
+  else if(a === "chk-go"){
+    const [ck, qi] = k.split("|");
+    if(S.peek[ck]) S.peek[ck].i = +qi;
+  }
+  else if(a === "chk-prev"){
+    if(S.peek[k] && S.peek[k].i > 0) S.peek[k].i--;
+  }
+  else if(a === "chk-next"){
+    const [cid, ix] = k.split(":");
+    const cc = chOf(cid) || ALLCH.find(x => x.id === cid);
+    if(cc && cc.cards[+ix]){
+      const quiz = buildCardQuiz(cc, cc.cards[+ix], +ix);
+      const st = getCardQuizState(k, quiz.length);
+      st.i = (st.i + 1) % quiz.length;
+    }
+  }
+  else if(a === "chk-reset"){
+    delete S.peek[k];
   }
   else if(a === "fc-bi"){ f.biOnly = k === "1"; f.queue = null; f.flip = false; }
   else if(a === "fc-due"){ f.dueOnly = !f.dueOnly; f.queue = null; f.flip = false; }
@@ -2136,9 +2315,8 @@ document.addEventListener("click", e => {
   }
   else if(a === "open-rel-card"){
     const [chId, cardIdx] = k.split(":");
-    S.tab = "notes"; S.ch = chId; S.nFilter = "all"; S.search = "";
-    if(S.open) S.open[chId + ":" + cardIdx] = true;
-    window.scrollTo(0, 0);
+    jumpToCard(chId, cardIdx);
+    return;
   }
   else if(a === "mk-retry-wrong"){
     if(m && m.q){
@@ -2401,21 +2579,26 @@ function aiExamLabel(){
   return ex.name + " (" + ex.nameEn + ")";
 }
 
-function aiBuildLocalFallback(ctx){
-  if(!ctx) return Lbtn("💡 लाइव Gemini AI जवाब पाने के लिए ऊपर ⚙️ बटन दबाकर अपनी मुफ़्त Google AI Studio Key डालें (या Cloudflare Pages पर GEMINI_API_KEY सेट करें)।","💡 Tap ⚙️ above to add your free Google AI Studio Gemini API Key (or set GEMINI_API_KEY on Cloudflare Pages) for live AI explanations.");
+function aiIsHosted(){
+  return typeof location !== "undefined" && location.protocol === "https:" && location.hostname !== "localhost";
+}
+
+function aiBuildLocalFallback(ctx, errNote){
+  const noteLine = errNote ? `\n\nℹ️ *(${errNote})*` : "";
+  if(!ctx) return Lbtn("💡 ऊपर कोई भी टॉपिक या सवाल लिखें — Gemini AI गुरु तुरंत सरल भाषा में समझाएगा।","💡 Type any topic or doubt below — Gemini AI Tutor will explain it simply.") + noteLine;
   if(ctx.type === "card"){
     const pts = (ctx.card.p || []).slice(0, 4).map(x => "• " + x).join("\n");
     const tr = ctx.card.k || ctx.card.x || "";
     const links = getCrossLinks(ctx.chId, ctx.idx, ctx.card, 3).map(l => l.tag + " → " + l.lb).join(" | ");
     return Lbtn(
-      `📌 **${ctx.title} — तुरंत स्मार्ट सार (ऑफ़लाइन मोड)**\n\n**1. आसान भाषा में:** ${ctx.card.s || ""}\n\n**2. मुख्य परीक्षा बिंदु:**\n${pts}${tr ? "\n\n**3. याद रखने की ट्रिक:** " + tr : ""}${links ? "\n\n**4. जुड़े विषय:** " + links : ""}\n\n✨ *लाइव Gemini AI से देसी उदाहरण, नई ट्रिक्स व फॉलो-अप सवाल पूछने के लिए ऊपर ⚙️ दबाकर अपनी मुफ़्त Gemini API Key जोड़ें।*`,
-      `📌 **${ctx.title} — Instant Smart Breakdown (Offline Mode)**\n\n**1. Simple Summary:** ${ctx.card.s_en || ctx.card.s || ""}\n\n**2. Key Points:**\n${pts}${tr ? "\n\n**3. Memory Trick:** " + tr : ""}\n\n✨ *Tap ⚙️ above to add your free Gemini API Key for live interactive AI tutoring.*`
+      `📌 **${ctx.title} — तुरंत स्मार्ट सार**\n\n**1. आसान भाषा में:** ${ctx.card.s || ""}\n\n**2. मुख्य परीक्षा बिंदु:**\n${pts}${tr ? "\n\n**3. याद रखने की ट्रिक:** " + tr : ""}${links ? "\n\n**4. जुड़े विषय:** " + links : ""}${noteLine}`,
+      `📌 **${ctx.title} — Instant Smart Breakdown**\n\n**1. Simple Summary:** ${ctx.card.s_en || ctx.card.s || ""}\n\n**2. Key Points:**\n${pts}${tr ? "\n\n**3. Memory Trick:** " + tr : ""}${noteLine}`
     );
   }
   const q = ctx.qObj;
   return Lbtn(
-    `📌 **प्रश्न विश्लेषण (ऑफ़लाइन मोड)**\n\n**सही उत्तर:** ${q.ans}\n**मुख्य व्याख्या:** ${q.e || "संबंधित नोट्स कार्ड देखें।"}\n\n✨ *चारों विकल्पों का गहरा विश्लेषण और नई मेमोरी ट्रिक के लिए ऊपर ⚙️ दबाकर मुफ़्त Gemini API Key जोड़ें।*`,
-    `📌 **Question Breakdown (Offline Mode)**\n\n**Correct Answer:** ${q.ans_en || q.ans}\n**Explanation:** ${q.e_en || q.e || ""}\n\n✨ *Tap ⚙️ above to add your free Gemini API Key for live AI tutoring.*`
+    `📌 **प्रश्न विश्लेषण**\n\n**सही उत्तर:** ${q.ans}\n**मुख्य व्याख्या:** ${q.e || "संबंधित नोट्स कार्ड देखें।"}${noteLine}`,
+    `📌 **Question Breakdown**\n\n**Correct Answer:** ${q.ans_en || q.ans}\n**Explanation:** ${q.e_en || q.e || ""}${noteLine}`
   );
 }
 
@@ -2424,8 +2607,8 @@ async function aiCallGemini(userPrompt){
   const ctxBlock = AI.ctx ? `\n[CURRENT TOPIC CONTEXT]\nTitle: ${AI.ctx.title}\nDetails: ${AI.ctx.text.slice(0, 1200)}\n` : "";
   const fullPrompt = sys + ctxBlock + "\n[STUDENT REQUEST]\n" + userPrompt;
 
-  const useProxy = AI.proxyUrl || (!AI.apiKey && typeof location !== "undefined" && location.protocol === "https:" && location.hostname !== "localhost" ? "/api/gemini" : "");
-  if(useProxy && !AI.apiKey){
+  const useProxy = AI.proxyUrl || (aiIsHosted() ? "/api/gemini" : "");
+  if(useProxy){
     try {
       const pr = await fetch(useProxy, {
         method: "POST",
@@ -2437,6 +2620,7 @@ async function aiCallGemini(userPrompt){
         if(pd && pd.text) return pd.text;
       }
     } catch(e){}
+    return aiBuildLocalFallback(AI.ctx, Lbtn("लाइव AI सर्वर अभी व्यस्त है — तुरंत स्मार्ट सार दिखाया गया है","Live AI server busy — showing instant smart summary"));
   }
 
   if(!AI.apiKey){
@@ -2520,26 +2704,27 @@ function aiQuickPrompt(kind){
 }
 
 function aiModalHTML(){
-  const liveReady = !!(AI.apiKey || AI.proxyUrl);
+  const hosted = aiIsHosted();
+  const liveReady = !!(hosted || AI.apiKey || AI.proxyUrl);
   return `<div class="ai-modal-bg">
     <div class="ai-modal">
       <div class="ai-hdr">
         <div>
           <div style="font-weight:800;font-size:15.5px">✨ ${Lbtn("Gemini AI गुरु — 1-क्लिक टॉपिक ट्यूटर","Gemini AI Tutor — 1-Click Explainer")}</div>
-          <div style="font-size:11.5px;opacity:.88">${liveReady ? "🟢 " + Lbtn("लाइव Gemini कनेक्टेड","Live Gemini Connected") + " (" + esc(AI.model) + ")" : "🟡 " + Lbtn("ऑफ़लाइन स्मार्ट मोड (लाइव हेतु ⚙️ Key जोड़ें)","Offline Smart Mode (Tap ⚙️ for Live Key)")}</div>
+          <div style="font-size:11.5px;opacity:.88">${liveReady ? "🟢 " + Lbtn("लाइव Gemini AI गुरु तैयार","Live Gemini AI Tutor Ready") : "🟡 " + Lbtn("ऑफ़लाइन स्मार्ट मोड","Offline Smart Mode")}</div>
         </div>
         <div style="display:flex;gap:5px">
-          <button class="btn ghost sm" style="background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.3)" data-a="ai-cfg-toggle" title="API Setup">⚙️</button>
+          ${!hosted ? `<button class="btn ghost sm" style="background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.3)" data-a="ai-cfg-toggle" title="API Setup">⚙️</button>` : ""}
           <button class="btn ghost sm" style="background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.3)" data-a="ai-close">✕</button>
         </div>
       </div>
-      ${AI.showCfg ? `<div style="padding:10px 14px;background:var(--bluebg);border-bottom:1px solid var(--line);font-size:12.5px">
-        <div style="font-weight:700;margin-bottom:5px">🔑 ${Lbtn("मुफ़्त Google Gemini API Key सेटअप (aistudio.google.com/apikey)","Free Google Gemini API Key Setup (aistudio.google.com/apikey)")}</div>
+      ${(!hosted && AI.showCfg) ? `<div style="padding:10px 14px;background:var(--bluebg);border-bottom:1px solid var(--line);font-size:12.5px">
+        <div style="font-weight:700;margin-bottom:5px">🔑 ${Lbtn("लोकल Gemini API Key सेटअप","Local Gemini API Key Setup")}</div>
         <input id="ai-key-in" type="password" value="${esc(AI.apiKey)}" placeholder="AIzaSy..." style="width:100%;padding:7px 9px;border:1.5px solid var(--line);border-radius:8px;margin-bottom:6px;background:var(--card);color:var(--ink);box-sizing:border-box">
         <div style="display:flex;gap:6px;align-items:center">
           <select id="ai-model-in" style="flex:1;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font-size:12.5px">
-            <option value="gemini-2.5-flash" ${AI.model==="gemini-2.5-flash"?"selected":""}>gemini-2.5-flash (सबसे तेज़ व मुफ़्त)</option>
-            <option value="gemini-2.5-pro" ${AI.model==="gemini-2.5-pro"?"selected":""}>gemini-2.5-pro (गहरा विश्लेषण)</option>
+            <option value="gemini-2.5-flash" ${AI.model==="gemini-2.5-flash"?"selected":""}>gemini-2.5-flash</option>
+            <option value="gemini-2.5-pro" ${AI.model==="gemini-2.5-pro"?"selected":""}>gemini-2.5-pro</option>
           </select>
           <button class="btn good sm" data-a="ai-cfg-save">💾 ${Lbtn("सेव","Save")}</button>
         </div>
@@ -2718,7 +2903,7 @@ async function cloudSyncNow(){
     if(!pRes.ok){
       if(pRes.status === 401 || pRes.status === 403){
         CLOUD.sqlHelp = true;
-        throw new Error(Lbtn("खाता लॉगिन हो गया ✓ लेकिन Supabase टेबल परमिशन बाकी है (HTTP " + pRes.status + ")। नीचे 'SQL कॉपी करें' दबाकर Supabase SQL Editor में 1 बार Run करें।","Signed in ✓ but Supabase table permission is missing (HTTP " + pRes.status + "). Tap 'Copy SQL Fix' below & run it once in Supabase SQL Editor."));
+        throw new Error(Lbtn("खाता लॉगिन हो गया ✓ लोकल बैकअप सुरक्षित है। क्लाउड सिंक अभी उपलब्ध नहीं है।","Signed in ✓ Local backup is active. Cloud sync is currently unavailable."));
       }
       throw new Error("Sync HTTP " + pRes.status);
     }
@@ -2755,10 +2940,6 @@ function cloudModalHTML(){
         <span class="mute" style="font-size:11.5px;font-weight:700">${APP_VERSION}</span><button class="btn ghost sm" data-a="cloud-close">✕</button>
       </div>
       ${CLOUD.msg ? `<div style="background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:8px 10px;font-size:12.5px;margin-bottom:10px">${CLOUD.msg}</div>` : ""}
-      ${CLOUD.sqlHelp ? `<div style="background:var(--note);border:1.5px solid var(--noteline);border-radius:10px;padding:9px 10px;font-size:12px;margin-bottom:10px;color:var(--noteink)">
-        <b>🔧 ${Lbtn("Supabase 403 फ़िक्स (सिर्फ 1 बार):","Supabase 403 Fix (One-time):")}</b> ${Lbtn("नीचे कॉपी करके Supabase → SQL Editor → Run दबाएँ।","Copy below & paste in Supabase → SQL Editor → Run.")}
-        <button class="btn warn sm" data-a="cloud-copy-sql" style="margin-top:6px;width:100%">📋 ${Lbtn("SQL कॉपी करें (403 ठीक करने के लिए)","Copy SQL Fix (Solve 403)")}</button>
-      </div>` : ""}
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:7px 10px;margin-bottom:10px">
         <span style="font-size:12.5px;font-weight:700">🔠 ${Lbtn("अक्षर साइज","Text Size")}: <b>${Math.round(FONT_SCALES[getFontIdx()]*100)}%</b></span>
         <span style="display:flex;gap:6px">
@@ -2766,7 +2947,7 @@ function cloudModalHTML(){
           <button class="btn ghost sm" data-a="font-inc" style="padding:3px 10px">A+</button>
         </span>
       </div>
-      ${loggedIn ? `
+      ${cfgReady ? (loggedIn ? `
         <div style="background:var(--bg);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px">
           <div style="font-size:13px;font-weight:700">👤 ${esc(CLOUD.user.email)}</div>
           <div class="mute" style="font-size:11.5px;margin-top:3px">${Lbtn("अंतिम सिंक","Last Sync")}: ${CLOUD.lastSync || Lbtn("अभी तक नहीं","Not yet")}</div>
@@ -2785,15 +2966,7 @@ function cloudModalHTML(){
             <button class="btn ghost" data-a="cloud-signup" ${CLOUD.busy?"disabled":""}>✨ ${Lbtn("नया खाता","Sign Up")}</button>
           </div>
         </div>
-      `}
-      <div style="margin-bottom:10px">
-        <button class="btn ghost sm" data-a="cloud-cfg-toggle" style="width:100%">⚙️ ${Lbtn("Supabase कनेक्शन सेटअप","Supabase Connection Setup")} ${cfgReady ? "✓" : ""}</button>
-        ${CLOUD.showCfg ? `<div style="margin-top:8px;padding:10px;border:1px dashed var(--bd);border-radius:10px">
-          <input id="cl-url" type="url" value="${esc(CLOUD.url)}" placeholder="https://xxxx.supabase.co" style="width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:8px;margin-bottom:6px;background:var(--card);color:var(--ink);box-sizing:border-box;font-size:12px">
-          <input id="cl-key" type="text" value="${esc(CLOUD.key)}" placeholder="Supabase Anon Public Key" style="width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:8px;margin-bottom:7px;background:var(--card);color:var(--ink);box-sizing:border-box;font-size:12px">
-          <button class="btn sm" data-a="cloud-cfg-save">💾 ${Lbtn("सेटिंग सेव करें","Save Settings")}</button>
-        </div>` : ""}
-      </div>
+      `) : ""}
       <div style="border-top:1px solid var(--bd);padding-top:10px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
           <span style="font-size:12px;font-weight:700">💾 ${Lbtn("इस फ़ोन का ऑटो-बैकअप (सुरक्षित)","On-Device Auto-Backup (Safe)")}</span>

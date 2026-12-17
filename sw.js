@@ -1,4 +1,4 @@
-const CACHE = "rpsc-master-v6.3-2026";
+const CACHE = "rpsc-master-v6.5-2026";
 const SHELL = ["/", "/index.html", "/app_engine.js?v=6.2", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
