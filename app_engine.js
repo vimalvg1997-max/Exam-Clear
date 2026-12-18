@@ -468,7 +468,7 @@ const CARD_EN={
 })();
 
 
-const APP_VERSION = "v6.5 · 17 Dec";
+const APP_VERSION = "v7.0 · 18 Dec";
 // Revamped Bilingual Study Engine — Supports HI / EN / BOTH (Dual Side-by-Side) Parity
 function classifyDiff(c, stem, exp){
   const s = String(stem || "");
@@ -534,6 +534,7 @@ const cintro = c => tx(c.intro, c.intro_en);
 const TABS = () => [
   ["home","🏠",Lbtn("होम","Home")],
   ["notes","📖",Lbtn("नोट्स","Notes")],
+  ["detailed","📚",Lbtn("विस्तृत","Textbook")],
   ["cards","🃏",Lbtn("फ्लैशकार्ड","Cards")],
   ["prac","✍️",Lbtn("अभ्यास","Practice")],
   ["mock","⏱️",Lbtn("मॉक टेस्ट","Mock")]
@@ -897,7 +898,8 @@ function home(){
       <div class="kpi"><b>${Object.keys(S.bmCard).filter(k=>S.bmCard[k]).length + Object.keys(S.bmQ).filter(k=>S.bmQ[k]).length}</b><span>⭐ ${Lbtn("बुकमार्क","Bookmarks")}</span></div>
     </div>
     <div class="hero-acts">
-      <button class="primary" data-a="tab" data-k="notes">📖 ${Lbtn("नोट्स से शुरू करें","Study Notes")}</button>
+      <button class="primary" data-a="tab" data-k="detailed">📚 ${Lbtn("विस्तृत नोट्स (किताब मोड)","Detailed Textbook")}</button>
+      <button class="secondary" data-a="tab" data-k="notes">📖 ${Lbtn("शॉर्ट रिवीजन नोट्स","Short Notes")}</button>
       <button class="secondary" data-a="tab" data-k="prac">✍️ ${Lbtn("अभ्यास शुरू करें","Start Practice")}</button>
       <button class="secondary" data-a="tab" data-k="mock">⏱️ ${Lbtn("मॉक टेस्ट दें","Take Mock Test")}</button>
     </div>
@@ -1180,6 +1182,151 @@ function notes(){
     </div>` +
     (!q ? `<div class="intro">${cintro(c)}</div>` : `<div class="mute" style="margin-bottom:8px">🔍 ${Lbtn("इस परीक्षा के सभी अध्यायों में खोज परिणाम:","Search results across all chapters in this exam:")}</div>`) +
     listHtml;
+}
+
+
+/* ---------- DETAILED TEXTBOOK NOTES (📚 विस्तृत नोट्स — किताब जैसा पूरा पठन) ---------- */
+function getTopicPYQs(chId, d, limit){
+  const toks = Array.from(new Set(
+    String((d.t || "") + " " + (d.s || "") + " " + (d.p || []).slice(0, 2).join(" "))
+      .toLowerCase().replace(/<[^>]+>/g, " ")
+      .split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 4)
+  ));
+  if(!toks.length) return [];
+  const scored = [];
+  for(const q of ALLQZ){
+    if(q.c !== chId) continue;
+    const hay = (q.q + " " + q.ans + " " + (q.e || "")).toLowerCase();
+    let sc = 0;
+    for(const w of toks) if(hay.includes(w)) sc += (w.length >= 6 ? 2 : 1);
+    if(sc >= 2) scored.push({ q, sc });
+  }
+  scored.sort((a, b) => b.sc - a.sc);
+  return scored.slice(0, limit || 5).map(x => x.q);
+}
+
+function buildBookNarrative(c, d, secNum){
+  const hasStory = Array.isArray(d.story) && d.story.length > 0;
+  const storyBlocks = hasStory
+    ? d.story.map((para, idx) => `<p>${tx(para, d.story_en ? d.story_en[idx] : null)}</p>`).join("")
+    : `<p>${Lbtn(
+        `<b>${esc(d.t)}</b> इस अध्याय (${esc(c.name)}) का एक आधारभूत विषय है जिसे पहली बार पढ़ने वाले विद्यार्थी को मूल अवधारणा से समझना आवश्यक है। ${d.s || ""} नीचे दिए गए प्रत्येक बिंदु में इस विषय के कारण, नियम, तथ्य और परीक्षा में पूछे जाने वाले मुख्य पहलुओं को क्रमवार समझाया गया है।`,
+        `<b>${esc(d.t_en || d.t)}</b> is a foundational topic in ${esc(cname(c))} designed for complete first-time conceptual clarity. ${d.s_en || d.s || ""} Each section below explains the underlying rules, facts, and exam-critical angles step by step.`
+      )}</p>`;
+
+  const pts = d.p || [];
+  const ptsHtml = pts.length ? `
+    <div class="bk-subh">📘 ${Lbtn("विस्तृत पाठ्य-विवरण (चरण-दर-चरण अध्ययन)","Detailed Textbook Explanation (Step-by-Step)")}</div>
+    ${pts.map((pt, idx) => `<div class="bk-point"><span class="bk-point-n">${idx + 1}</span>${tx(pt, d.p_en ? d.p_en[idx] : null)}</div>`).join("")}
+  ` : "";
+
+  const tblHtml = d.tbl ? `
+    <div class="bk-subh">📊 ${Lbtn("तुलनात्मक सारणी व संदर्भ तालिका","Reference & Comparison Table")}</div>
+    ${renderTable(d.tbl, d.tbl_en)}
+  ` : "";
+
+  const trickHi = d.k || d.x || "";
+  const trickEn = d.k_en || d.x_en || "";
+  const trickHtml = (trickHi || trickEn) ? `<div class="trick"><b>⚡ ${Lbtn("याद रखने की ट्रिक व परीक्षा दृष्टिकोण","Memory Trick & Exam Lens")}</b>${tx(trickHi, trickEn)}</div>` : "";
+
+  const factPairs = (d.f || []).map((pr, idx) => ({
+    q: pr[0], a: pr[1],
+    qe: d.f_en && d.f_en[idx] ? d.f_en[idx][0] : null,
+    ae: d.f_en && d.f_en[idx] ? d.f_en[idx][1] : null,
+    e: null, ee: null, tag: Lbtn("मुख्य तथ्य","Core Fact")
+  }));
+  const pyqs = getTopicPYQs(c.id, d, 4).map(q => ({
+    q: q.q, a: q.ans, qe: q.q_en, ae: q.ans_en, e: q.e, ee: q.e_en, tag: "PYQ"
+  }));
+  const allQA = [...factPairs, ...pyqs];
+  const qaHtml = allQA.length ? `
+    <div class="bk-subh">📝 ${Lbtn(`इस विषय के संपूर्ण प्रश्नोत्तर व विस्तृत हल (${allQA.length})`,`Complete Topic Q&A & Solved PYQs (${allQA.length})`)}</div>
+    ${allQA.map((item, qi) => `<div class="bk-qa">
+      <div class="bk-qa-q"><span class="badge ${item.tag==="PYQ"?"bi":"hi"}" style="margin-right:5px">${item.tag}</span>Q${qi + 1}. ${tx(item.q, item.qe)}</div>
+      <div class="bk-qa-a">✔ ${Lbtn("सही उत्तर","Answer")}: ${tx(item.a, item.ae, true)}</div>
+      ${item.e ? `<div class="bk-qa-e"><b>${Lbtn("विस्तृत व्याख्या","Detailed Explanation")}:</b> ${tx(item.e, item.ee)}</div>` : ""}
+    </div>`).join("")}
+  ` : "";
+
+  const k = c.id + ":" + (secNum - 1);
+  return `<article id="bk_${c.id}_${secNum - 1}" class="bk-sec ${S.focusBook===k?"bk-focus":""}" style="--c:${c.color}">
+    <div class="bk-sec-head">
+      <div>
+        <span class="bk-num">${Lbtn("खंड","Section")} ${secNum} · ${d.f ? d.f.length : 0} ${Lbtn("तथ्य","Facts")}</span>
+        <h2>${S.read[k] ? "✅ " : ""}${tx(d.t, d.t_en, true)}</h2>
+      </div>
+      <button class="bm-btn ${S.bmCard[k]?"on":""}" title="${Lbtn("बुकमार्क","Bookmark")}" data-a="bm-card" data-k="${k}">${S.bmCard[k]?"⭐":"☆"}</button>
+    </div>
+    <div class="bk-lead">
+      <b class="bk-lbl">💡 ${Lbtn("मूल अवधारणा — बिल्कुल शून्य से समझें","Core Concept — Start From Zero")}</b>
+      ${tx(d.s, d.s_en)}
+    </div>
+    <div class="bk-prose">
+      <div class="bk-subh">📖 ${Lbtn("अध्याय कथा व पृष्ठभूमि (किताब की तरह पढ़ें)","Background & Concept Narrative (Textbook Flow)")}</div>
+      ${storyBlocks}
+    </div>
+    ${ptsHtml}
+    ${tblHtml}
+    ${trickHtml}
+    ${qaHtml}
+    ${lk(d, c.id, secNum - 1)}
+    <div class="bk-foot">
+      <button class="btn ai-btn sm" data-a="ai-book" data-k="${k}">✨ ${Lbtn("Gemini AI से इस टॉपिक को और गहराई से पढ़ें","Deep-Dive with Gemini AI")}</button>
+      <button class="btn ${S.read[k]?"ghost":"good"} sm" data-a="read" data-k="${k}">${S.read[k] ? Lbtn("✓ पढ़ा हुआ चिह्नित","✓ Marked Read") : Lbtn("यह खंड पढ़ लिया ✓","Mark Section Read ✓")}</button>
+    </div>
+  </article>`;
+}
+
+function detailed(){
+  const c = chOf(S.ch) || ALLCH.find(x => x.id === S.ch) || CH[0];
+  const q = S.search.trim().toLowerCase();
+  const chIdx = CH.findIndex(x => x.id === c.id);
+  const nextCh = chIdx >= 0 && chIdx + 1 < CH.length ? CH[chIdx + 1] : null;
+  const readCnt = c.cards.filter((_, i) => S.read[c.id + ":" + i]).length;
+  const estMin = Math.max(4, Math.round(c.cards.length * 2.5));
+
+  const visibleCards = c.cards.map((d, i) => ({ d, i })).filter(({ d }) => {
+    if(!q) return true;
+    const hay = [d.t, d.t_en, d.s, d.s_en, ...(d.story||[]), ...(d.p||[]), ...(d.p_en||[])].filter(Boolean).join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+
+  const tocHtml = !q ? `<div class="bk-toc">
+    <div class="bk-toc-hdr">
+      <span>📑 ${Lbtn("अध्याय अनुक्रमणिका (सीधे किसी भी खंड पर जाएँ)","Chapter Table of Contents (Jump to Section)")}</span>
+      <span class="badge bi">${readCnt}/${c.cards.length} ${Lbtn("पढ़े","Read")}</span>
+    </div>
+    <div class="bk-toc-list">
+      ${c.cards.map((d, i) => `<button class="bk-toc-item" data-a="bk-go" data-k="${c.id}:${i}">
+        <span><b>${i + 1}.</b> ${tx(d.t, d.t_en, true)}</span>
+        <span style="font-size:12px;opacity:.8">${S.read[c.id+":"+i] ? "✅" : "→"}</span>
+      </button>`).join("")}
+    </div>
+  </div>` : "";
+
+  return `${chips("notes")}
+    <div class="toolbar">
+      <input id="nsearch" class="search-in" type="search" value="${esc(S.search)}" placeholder="🔍 ${Lbtn("इस पुस्तक अध्याय में कोई टॉपिक या शब्द खोजें...","Search topic or term in this chapter...")}">
+      <button class="btn ghost sm" data-a="tab" data-k="notes">📖 ${Lbtn("शॉर्ट नोट्स","Short Notes")}</button>
+    </div>
+    <div class="bk-cover">
+      <div class="bk-kicker">📚 ${Lbtn("विस्तृत पाठ्यपुस्तक संस्करण · शून्य से शिखर तक","Detailed Textbook Edition · Zero-to-Hero Study")}</div>
+      <h1>${c.emoji} ${cname(c)}</h1>
+      ${cintro(c) ? `<p class="bk-intro">${cintro(c)}</p>` : ""}
+      <div class="bk-meta">
+        <span class="bk-pill">📑 ${c.cards.length} ${Lbtn("विस्तृत खंड","Detailed Sections")}</span>
+        <span class="bk-pill">⏱️ ~${estMin} ${Lbtn("मिनट पठन","min read")}</span>
+        <span class="bk-pill">✅ ${readCnt}/${c.cards.length} ${Lbtn("पूर्ण","Done")}</span>
+      </div>
+    </div>
+    ${tocHtml}
+    ${visibleCards.length
+      ? visibleCards.map(({ d, i }) => buildBookNarrative(c, d, i + 1)).join("")
+      : `<div class="panel"><p class="mute">${Lbtn("इस खोज से कोई खंड नहीं मिला।","No textbook sections match this search.")}</p></div>`}
+    <div class="bk-end-nav">
+      <button class="btn good" data-a="bk-prac" data-k="${c.id}">✍️ ${Lbtn("इस अध्याय का अभ्यास टेस्ट दें","Practice Chapter MCQs")}</button>
+      ${nextCh ? `<button class="btn" data-a="bk-next-ch" data-k="${nextCh.id}">${Lbtn("अगला अध्याय","Next Chapter")}: ${nextCh.emoji} ${cname(nextCh).slice(0, 22)} →</button>` : ""}
+    </div>`;
 }
 
 /* ---------- FLASHCARDS ---------- */
@@ -2064,6 +2211,20 @@ function stepFontScale(dir){
 
 function jumpToCard(cid, ix){
   const key = cid + ":" + ix;
+  const inBook = S.tab === "detailed";
+  if(inBook){
+    S.ch = cid; S.search = ""; S.focusBook = key;
+    render(); saveProgress();
+    try {
+      const doSc = () => {
+        const el = document.getElementById("bk_" + cid + "_" + ix);
+        if(el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "start" });
+      };
+      if(typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(doSc, 45));
+      else setTimeout(doSc, 50);
+    } catch(e){}
+    return;
+  }
   S.tab = "notes";
   S.ch = cid;
   S.nFilter = "all";
@@ -2094,7 +2255,7 @@ function render(){
   applyTheme();
   applyFontScale();
   $("#top").innerHTML = `<div class="top-in">
-    <div class="brand-dot" title="Rajasthan Exam Master v6.5 · 17 Dec">R</div>
+    <div class="brand-dot" title="Rajasthan Exam Master v7.0 · 18 Dec">R</div>
     <select id="exsel" aria-label="Select Exam">${EXAMS.map(x => `<option value="${x.id}" ${x.id===S.exam?"selected":""}>${S.lang==="en"?x.nameEn:x.name}</option>`).join("")}</select>
     <div class="seg" role="group" aria-label="Language">
       <button class="${S.lang==="hi"?"on":""}" data-a="lang" data-k="hi">हिं</button>
@@ -2112,7 +2273,7 @@ function render(){
   const view = $("#view");
   const focusSearch = document.activeElement && document.activeElement.id === "nsearch";
   const caret = focusSearch ? document.activeElement.selectionStart : null;
-  view.innerHTML = {home, notes, cards, prac, mock}[S.tab]() + (CLOUD.open ? cloudModalHTML() : "") + (S.glossOpen ? glossaryModalHTML() : "") + (AI.open ? aiModalHTML() : "");
+  view.innerHTML = {home, notes, detailed, cards, prac, mock}[S.tab]() + (CLOUD.open ? cloudModalHTML() : "") + (S.glossOpen ? glossaryModalHTML() : "") + (AI.open ? aiModalHTML() : "");
   if(focusSearch){
     const inp = $("#nsearch");
     if(inp){ inp.focus(); try { inp.setSelectionRange(caret, caret); } catch(e) {} }
@@ -2163,6 +2324,29 @@ document.addEventListener("click", e => {
   }
   else if(a === "ai-clear"){ AI.msgs = []; AI.ctx = null; }
   else if(a === "ai-card"){ aiExplainCard(k); return; }
+  else if(a === "ai-book"){
+    const [chId, idxStr] = k.split(":");
+    const ch = ALLCH.find(c => c.id === chId);
+    const card = ch && ch.cards ? ch.cards[+idxStr] : null;
+    if(card){
+      AI.ctx = { type: "card", chId, idx: +idxStr, card, cardKey: k, title: card.t, text: [card.s || "", ...(card.story||[]), ...(card.p || []), card.k || card.x || ""].join(" | ") };
+      AI.msgs = [];
+      aiAsk("इस टॉपिक को मानक पाठ्यपुस्तक (NCERT/लक्ष्मीकांत) के अध्याय की तरह बिल्कुल शून्य से विस्तार में पढ़ाओ — पृष्ठभूमि, मुख्य सिद्धांत, वास्तविक उदाहरण, सामान्य परीक्षा गलतियाँ और 2 अभ्यास प्रश्न सहित।", "📚 विस्तृत किताब व्याख्या: " + card.t);
+    }
+    return;
+  }
+  else if(a === "bk-go"){
+    const [cid, ix] = k.split(":");
+    S.focusBook = k;
+    render();
+    try {
+      const el = document.getElementById("bk_" + cid + "_" + ix);
+      if(el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch(e){}
+    return;
+  }
+  else if(a === "bk-prac"){ S.tab = "prac"; p.ch = k; p.list = null; prStart(); window.scrollTo(0, 0); }
+  else if(a === "bk-next-ch"){ S.ch = k; S.search = ""; S.focusBook = null; window.scrollTo(0, 0); }
   else if(a === "ai-q"){ aiExplainQ(+k); return; }
   else if(a === "ai-quick"){ aiQuickPrompt(k); return; }
   else if(a === "ai-send"){ const inp = $("#ai-in"); const txt = inp ? inp.value.trim() : ""; if(txt){ if(inp) inp.value=""; aiAsk(txt); } return; }
@@ -2175,7 +2359,7 @@ document.addEventListener("click", e => {
   }
   else if(a === "pr-diff"){ p.diff = +k; p.list = null; }
   else if(a === "chip"){
-    if(S.tab === "notes"){ S.ch = k; S.search = ""; }
+    if(S.tab === "notes" || S.tab === "detailed"){ S.ch = k; S.search = ""; window.scrollTo(0, 0); }
     else if(S.tab === "cards"){ f.ch = k; f.queue = null; f.flip = false; }
     else { p.ch = k; p.list = null; }
   }
